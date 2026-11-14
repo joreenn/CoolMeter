@@ -45,3 +45,57 @@ main{margin-left:252px;min-height:100vh;min-width:0}.topbar{min-height:82px;bord
 
 .device-card .section-heading{flex-wrap:wrap;gap:8px 12px}
 .device-card .tag{white-space:nowrap;flex-shrink:0}
+
+.cooling-insights {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 24px;
+    margin: 24px 0;
+}
+.insight-card { padding: clamp(16px, 2.5vw, 26px); }
+.insight-heading { flex-wrap: wrap; }
+.budget-progress { width: 100%; height: 14px; accent-color: var(--green); }
+.budget-limit-reached { accent-color: var(--danger); }
+.budget-status { font-weight: 650; }
+.insight-note, .temperature-metrics dt { font-size: 14px; color: var(--muted); }
+.temperature-comparison { padding: 0; margin: 16px 0; list-style: none; display: grid; gap: 8px; }
+.temperature-comparison-entry { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.temperature-comparison-entry h3 { font-size: 17px; margin: 0 0 6px; }
+.temperature-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr));
+    gap: 8px;
+    margin: 0;
+}
+.temperature-metrics dd { margin: 0; font-weight: 650; }
+.temperature-timeline { margin: 20px 0; }
+.temperature-timeline legend { margin-bottom: 0; }
+.temperature-change-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 12px;
+    margin: 12px 0;
+}
+.temperature-change-row input { min-width: 0; }
+.temperature-results { margin-block: 20px; }
+.temperature-results h3 { font-size: 17px; }
+.temperature-results ul { padding-inline-start: 22px; }
+.forgot-to-stop {
+    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    border-top: 1px solid var(--line);
+    padding-top: 8px;
+    font-size: 15px;
+}
+.live-actions { flex-wrap: wrap; }
+@media (max-width: 860px) {
+    .cooling-insights { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+    .temperature-change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .temperature-change-row .text-button { justify-self: start; }
+}

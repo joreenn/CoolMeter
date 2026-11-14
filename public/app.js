@@ -7,11 +7,12 @@ const money = (value) => '₱' + number(value);
 const fmt = (date, options) => new Intl.DateTimeFormat('en-PH', {timeZone:'Asia/Manila',...options}).format(new Date(date));
 const dateLabel = (d) => fmt(d,{month:'short',day:'numeric',year:'numeric'});
 const timeLabel = (d) => fmt(d,{hour:'numeric',minute:'2-digit'});
-const toInput = (d = new Date()) => new Date(new Date(d).getTime()+8*3600000).toISOString().slice(0,16);
-const fromInput = (v) => new Date(v+':00+08:00');
+const toInput = (date = new Date()) => new Date(new Date(date).getTime() + 8 * 3600000).toISOString().slice(0,19);
+const fromInput = (value) => new Date((value.length === 16 ? value + ':00' : value) + '+08:00');
 const duration = (hours) => {const minutes=Math.round(hours*60);return `${Math.floor(minutes/60)}h ${minutes%60}m`;};
 let state, mode='live', editId=null, pending=null, selectedRecord=null, ecoContext='manual', clockOffset=0, deleteTarget=null;
 let toastTimeout, initialLoad=true, loadPromise=null, lastLoadedAt=0, household=null, temperatureDraft=false;
+let temperatureSessionId, stopSessionId, ecoSessionId;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
 
 async function api(path, method='GET', body) {
@@ -45,7 +46,15 @@ async function busy(button, action, errorId) {
     button.disabled=true; if(errorId) errorAt(errorId);
     try { await action(); } catch(error) {
         if(errorId) errorAt(errorId,error.message);else toast(error.message);
-        if(error.status===409) {await load().catch(()=>{});if(!state?.active){$('stop-dialog').close();$('eco-dialog').close();toast(error.message);}}
+        if(error.status===409 || error.status===404) {
+            await load().catch(()=>{});
+            if(!state?.active) {
+                $('stop-dialog').close();
+                if (ecoContext === 'live') $('eco-dialog').close();
+                $('temperature-dialog').close();
+                toast(error.message);
+            }
+        }
     }
     finally { button.disabled=button.id==='session-submit'&&(!state||(mode==='live'&&!!state.active)); }
 }
@@ -67,18 +76,61 @@ function setTemperature(value, markDraft=true) {
 }
 function renderACPreview() {
     const followsRunning=mode==='live'&&!editId&&!temperatureDraft&&state?.active;
-    const value=Number(followsRunning?state.active.temperature:$('temperature').value);
+    const value=Number(followsRunning?currentTarget(state.active):$('temperature').value);
     if(followsRunning&&Number($('temperature').value)!==value) {setTemperature(value,false);return;}
     $('ac-preview-temperature').textContent=value;
     $('ac-preview-caption').textContent=`${followsRunning?'Running session target':'Selected target'} ${value}°C`;
     $('ac-preview-scene').dataset.running=String(!!state?.active);
+}
+function currentTarget(session) {
+    return session.temperature_changes?.at(-1)?.temperature ?? session.temperature;
+}
+
+function copyLastSettings() {
+    const previous = state?.sessions[0];
+    if (!previous) return;
+    $('fan').value = previous.fan;
+    $('session-form').querySelectorAll('[name="room_heat"]').forEach(option => {
+        option.checked = option.value === previous.room_heat;
+    });
+    setTemperature(currentTarget(previous), false);
+}
+
+function addTemperatureRow(change = null) {
+    const container = $('manual-temperature-changes');
+    if (container.children.length >= 100) return;
+    const row = $('temperature-change-row').content.firstElementChild.cloneNode(true);
+    row.querySelector('[data-change-temperature]').value = change?.temperature ?? $('temperature').value;
+    const time = row.querySelector('[data-change-time]');
+    if (change) time.value = toInput(change.at);
+    container.append(row);
+    if (!change) time.focus();
+}
+
+function readTemperatureRows() {
+    return [...$('manual-temperature-changes').children].map(row => {
+        const at = row.querySelector('[data-change-time]').value;
+        const target = row.querySelector('[data-change-temperature]');
+        if (!at || !target.value || !target.checkValidity()) {
+            throw new Error('Enter a time and a whole temperature from 16°C to 30°C for each change.');
+        }
+        return { at, temperature: Number(target.value) };
+    }).sort((first, second) => fromInput(first.at) - fromInput(second.at));
 }
 function setMode(next) {
     mode=next;
     $('started-at').max=toInput(now());$('ended-at').max=toInput(now());
     $('mode-live').classList.toggle('selected',mode==='live'); $('mode-manual').classList.toggle('selected',mode==='manual');
     $('mode-live').setAttribute('aria-pressed',mode==='live'); $('mode-manual').setAttribute('aria-pressed',mode==='manual');
-    $('manual-times').hidden=mode!=='manual'; $('started-at').required=mode==='manual'; $('ended-at').required=mode==='manual';
+    $('manual-times').hidden=mode!=='manual';
+    for (const field of [$('started-at'), $('ended-at')]) {
+        field.required = mode === 'manual';
+        field.disabled = mode !== 'manual';
+    }
+    $('use-last-settings').hidden=!!editId || !state?.sessions.length;
+    for (const input of $('manual-temperature-changes').querySelectorAll('input')) {
+        input.disabled = mode !== 'manual';
+    }
     $('session-submit').innerHTML=icon(mode==='live'?'play':'arrow')+(mode==='live'?'Start session':editId?'Review changes':'Continue');
     $('session-submit').disabled=!state || (mode==='live' && !!state.active);
     $('mode-hint').innerHTML=icon('info')+(mode==='live'?'Tap Start when you turn on your AC.':'Next, we’ll ask about Eco mode.');
@@ -86,7 +138,11 @@ function setMode(next) {
     renderACPreview();
 }
 function resetForm() {
-    editId=null; pending=null; temperatureDraft=false; $('session-form').reset(); setTemperature(state?.active?.temperature??26,false);
+    editId=null; pending=null; temperatureDraft=false; $('session-form').reset();
+    $('manual-temperature-changes').replaceChildren();
+    setTemperature(state?.active ? currentTarget(state.active) : 26, false);
+    copyLastSettings();
+    if (state?.active) setTemperature(currentTarget(state.active), false);
     $('started-at').value=toInput(new Date(now().getTime()-3600000)); $('ended-at').value=toInput(now());
     $('started-at').max=toInput(now()); $('ended-at').max=toInput(now());
     $('log-heading').textContent='Log a cooling session'; $('cancel-edit').hidden=true; $('mode-live').disabled=false; $('mode-manual').disabled=false;
@@ -125,12 +181,20 @@ function render() {
     const day=toInput(now()).slice(0,10); $('rate-warning').hidden=day>=s.rate_from&&day<=s.rate_until;
     $('rate-warning').textContent=day>s.rate_until?'Rate period has expired. Update it from your latest bill.':'This rate period has not started yet. Check the rate in Settings.';
     $('recent-sessions').innerHTML=sessionTable(state.sessions.slice(0,4)); renderHistory(); renderChart(); renderActive(); renderACPreview();
+    window.renderCoolingInsights(state);
+    $('use-last-settings').hidden=!!editId || !state.sessions.length;
     $('session-submit').disabled=mode==='live'&&!!state.active;
 }
 function emptyState() { return `<div class="empty-state"><div class="empty-icon">${icon('clock')}</div><h3>Your cooling journal starts here</h3><p>Log your first session to see your energy and cost take shape.</p><button class="text-button" data-action="focus-log">Log a session ${icon('arrow')}</button></div>`; }
+function temperatureLabel(session) {
+    const temperatures = [session.temperature, ...(session.temperature_changes ?? []).map(change => change.temperature)];
+    const min = Math.min(...temperatures);
+    const max = Math.max(...temperatures);
+    return min === max ? min + '°C' : min + '–' + max + '°C';
+}
 function sessionTable(records) {
     if(!records.length) return emptyState();
-    return `<div class="table-scroll"><table><thead><tr><th>Session</th><th>Duration</th><th>Settings</th><th>Energy</th><th>Est. cost</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>${records.map(s=>`<tr><td><span class="row-main">${dateLabel(s.started_at)}</span><small>${timeLabel(s.started_at)} – ${timeLabel(s.ended_at)}${dateLabel(s.started_at)!==dateLabel(s.ended_at)?' (+day)':''}</small></td><td>${duration(s.estimate.hours)}<small>${s.eco_at?`${Math.round(s.estimate.eco_minutes)} min in Eco`:'Normal cooling'}</small></td><td><span class="pill ${s.eco_at?'':'neutral'}">${icon(s.eco_at?'leaf':'snow')}${s.temperature}°C · ${s.eco_at?'Eco':'Cool'}</span></td><td>${number(s.estimate.kwh)} <small style="display:inline">kWh</small></td><td class="session-cost">${money(s.estimate.cost)}</td><td><button class="icon-button" data-detail="${s.id}" aria-label="View session from ${dateLabel(s.started_at)}">${icon('arrow')}</button></td></tr>`).join('')}</tbody></table></div>`;
+    return `<div class="table-scroll"><table><thead><tr><th>Session</th><th>Duration</th><th>Settings</th><th>Energy</th><th>Est. cost</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>${records.map(s=>`<tr><td><span class="row-main">${dateLabel(s.started_at)}</span><small>${timeLabel(s.started_at)} – ${timeLabel(s.ended_at)}${dateLabel(s.started_at)!==dateLabel(s.ended_at)?' (+day)':''}</small></td><td>${duration(s.estimate.hours)}<small>${s.eco_at?`${Math.round(s.estimate.eco_minutes)} min in Eco`:'Normal cooling'}</small></td><td><span class="pill ${s.eco_at?'':'neutral'}">${icon(s.eco_at?'leaf':'snow')}${temperatureLabel(s)} · ${s.eco_at?'Eco':'Cool'}</span></td><td>${number(s.estimate.kwh)} <small style="display:inline">kWh</small></td><td class="session-cost">${money(s.estimate.cost)}</td><td><button class="icon-button" data-detail="${s.id}" aria-label="View session from ${dateLabel(s.started_at)}">${icon('arrow')}</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function renderHistory() {
     const filter=$('history-month').value;
@@ -144,34 +208,99 @@ function renderChart() {
     $('weekly-chart').innerHTML=`<div class="chart-grid">${[1,.5,0].map(f=>`<div class="grid-line"><span>${number(ceiling*f,1)}</span></div>`).join('')}</div><div class="bars">${state.week.map(d=>`<div class="bar-column" title="${dateLabel(d.date+'T12:00:00+08:00')}: ${number(d.kwh)} kWh, ${money(d.cost)}"><div class="bar" style="height:${Math.max(0,d.kwh/ceiling*100)}%">${d.kwh?`<span class="bar-value">${number(d.kwh,1)}</span>`:''}</div><span>${fmt(d.date+'T12:00:00+08:00',{weekday:'short'})}</span></div>`).join('')}</div>${hasData?'':'<div class="chart-empty">Your week is a clean slate.<small>Completed sessions will appear here.</small></div>'}`;
 }
 function liveEstimate(s) {
-    const p=s.assumptions, start=new Date(s.started_at).getTime(), end=now().getTime();
-    const eco=s.eco_at?new Date(s.eco_at).getTime():end;
-    const cooling=start+p.cooldown_minutes*({comfortable:.5,warm:1,hot:1.5}[s.room_heat])*60000;
-    const points=[start,end,Math.min(end,cooling),Math.min(end,eco)].sort((a,b)=>a-b);
-    let kwh=0;
-    for(let i=0;i<points.length-1;i++) {const a=points[i], b=points[i+1];const w=a<cooling?p.rated_watts:a>=eco?p.eco_watts:p.normal_watts;kwh+=w/1000*(b-a)/3600000;}
-    return {kwh:Math.max(0,kwh),cost:Math.max(0,kwh*p.rate)};
+    const settings = s.assumptions;
+    const start = new Date(s.started_at).getTime();
+    const end = Math.max(start, Math.floor(now().getTime() / 1000) * 1000);
+    const eco = s.eco_at ? new Date(s.eco_at).getTime() : end;
+    const cooldown = start + Math.round(settings.cooldown_minutes * { comfortable: .5, warm: 1, hot: 1.5 }[s.room_heat] * 60) * 1000;
+    const changes = new Map((s.temperature_changes ?? []).map(change => [new Date(change.at).getTime(), change.temperature]));
+    const points = [...new Set([start, end, cooldown, eco, ...changes.keys()])]
+        .filter(point => point >= start && point <= end)
+        .sort((first, second) => first - second);
+    let temperature = s.temperature;
+    let kwh = 0;
+    const effect = Number(settings.temperature_percent_per_degree ?? 0) / 100;
+    for (let index = 0; index < points.length - 1; index++) {
+        const from = points[index];
+        temperature = changes.get(from) ?? temperature;
+        let watts = settings.rated_watts;
+        if (from >= cooldown) {
+            const settled = Number(from >= eco ? settings.eco_watts : settings.normal_watts);
+            watts = effect > 0 ? Math.max(50, settled * (1 + effect * (26 - temperature))) : settled;
+        }
+        kwh += Math.min(watts, settings.max_watts) * (points[index + 1] - from) / 3600000000;
+    }
+    return { kwh, cost: kwh * settings.rate };
 }
 function updateTimer() {
     if(!state?.active||!$('live-clock')) return;
     const s=state.active; const seconds=Math.max(0,Math.floor((now()-new Date(s.started_at))/1000));
     $('live-clock').textContent=[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
     const e=liveEstimate(s); $('live-estimate').textContent=`${number(e.kwh)} kWh · ${money(e.cost)} estimated so far`;
+    $('forgot-to-stop').hidden = seconds < 6 * 3600;
 }
 function renderActive() {
     const s=state.active; $('active-session').hidden=!s;
     if(!s) {$('active-session').innerHTML='';return;}
-    $('active-session').innerHTML=`<span class="live-indicator"></span><div><div class="live-title">Cooling in progress · ${s.temperature}°C${s.eco_at?' · Eco on':''}</div><div class="live-copy" id="live-estimate"></div><button class="text-button" data-action="discard-live">Discard timer</button></div><div class="live-time" id="live-clock">00:00:00</div><div class="live-actions"><button class="btn btn-white" data-action="live-eco">${icon('leaf')}${s.eco_at?'Edit Eco time':'Eco enabled'}</button><button class="btn btn-primary" data-action="stop">${icon('stop')}Stop session</button></div>`;
+    const startedBy = s.started_by_name ? `<div class="live-copy">Started by ${esc(s.started_by_name)}</div>` : '';
+    $('active-session').innerHTML=`
+        <span class="live-indicator"></span>
+        <div><div class="live-title">Cooling in progress · ${currentTarget(s)}°C${s.eco_at?' · Eco on':''}</div>
+            <div class="live-copy" id="live-estimate"></div>${startedBy}
+            <button class="text-button" data-action="discard-live">Discard timer</button>
+        </div>
+        <div class="live-time" id="live-clock">00:00:00</div>
+        <div class="live-actions">
+            <button class="btn btn-white" data-action="live-temperature">Change temperature</button>
+            <button class="btn btn-white" data-action="live-eco">${icon('leaf')}${s.eco_at?'Edit Eco time':'Eco enabled'}</button>
+            <button class="btn btn-primary" data-action="stop">${icon('stop')}Stop session</button>
+        </div>
+        <div class="forgot-to-stop" id="forgot-to-stop" hidden>
+            <span>Still cooling? This timer has been running for at least 6 hours.</span>
+            <button type="button" class="text-button" data-action="forgot-stop">Enter actual stop time</button>
+        </div>`;
     updateTimer();
 }
 function resultMarkup(e, data, settings) {
     return `<div class="result-summary"><div><span>Estimated session cost</span><strong>${money(e.cost)}</strong><p>Scenario: ${money(e.low_cost)} – ${money(e.high_cost)}</p></div><div><span>Estimated energy used</span><strong>${number(e.kwh)} <small>kWh</small></strong><p>Scenario: ${number(e.low_kwh)} – ${number(e.high_kwh)} kWh</p></div></div><dl class="result-meta"><div><dt>AC turned on</dt><dd>${dateLabel(data.started_at)} · ${timeLabel(data.started_at)}</dd></div><div><dt>AC turned off</dt><dd>${dateLabel(data.ended_at)} · ${timeLabel(data.ended_at)}</dd></div><div><dt>Cooling duration</dt><dd>${duration(e.hours)}</dd></div><div><dt>Eco mode</dt><dd>${data.eco_at?timeLabel(data.eco_at)+' · '+Math.round(e.eco_minutes)+' min':'Not used'}</dd></div><div><dt>Room & settings</dt><dd>${esc({comfortable:'Comfortable',warm:'Warm',hot:'Very hot'}[data.room_heat])} · ${data.temperature}°C · ${esc(data.fan)} fan</dd></div><div><dt>Saved electricity rate</dt><dd>${money(e.rate)} / kWh</dd></div></dl>${data.notes?`<p class="result-note">Note: ${esc(data.notes)}</p>`:''}<p class="result-note">Assumed initial cooling: ${number(e.cooldown_minutes,0)} min at ${settings.rated_watts} W. Settled input: ${settings.normal_watts} W normal / ${settings.eco_watts} W Eco.<br>Illustrative ±${settings.uncertainty_percent}% range, capped at ${settings.max_watts} W × duration; actual usage can fall outside it.</p><p class="result-note">Rate: ${esc(settings.rate_source)}. ${dateLabel(settings.rate_from+'T12:00:00+08:00')} – ${dateLabel(settings.rate_until+'T12:00:00+08:00')}.</p>${e.rate_outside_period?'<div class="rate-alert">This session falls outside the saved rate’s billing period. Its cost uses that rate as an assumption. Check the applicable rate before relying on the cost.</div>':''}`;
 }
+function sessionAdditions(estimate, record, settings) {
+    const people = [
+        ['Started by', record.started_by_name],
+        ['Stopped by', record.stopped_by_name],
+        ['Logged by', record.logged_by_name],
+    ].filter(([, name]) => name);
+    const attribution = people.length
+        ? `<p class="result-note">${people.map(([label, name]) => `${label} ${esc(name)}`).join(' · ')}</p>`
+        : '';
+    const changes = record.temperature_changes ?? [];
+    const effect = Number(estimate.temperature_percent_per_degree ?? settings.temperature_percent_per_degree ?? 0);
+    if (!changes.length && !effect) return attribution;
+
+    const history = changes.length
+        ? `<ul><li>Started at ${record.temperature}°C</li>${changes.map(change => {
+            const at = typeof change.at === 'string' && change.at.length <= 19 ? fromInput(change.at) : change.at;
+            return `<li>${dateLabel(at)} · ${timeLabel(at)} · ${Number(change.temperature)}°C</li>`;
+        }).join('')}</ul>`
+        : '';
+    const totals = (estimate.temperature_breakdown ?? []).map(slice =>
+        `<li>${Number(slice.temperature)}°C · ${duration(slice.hours)} · ${number(slice.kwh, 3)} kWh · ${money(slice.cost)}</li>`
+    ).join('');
+    const explanation = effect
+        ? `Assumed settled power changes by ${effect}% per degree from 26°C after the initial cooldown.`
+        : 'This session uses the same assumed power at each temperature.';
+    return `${attribution}<section class="temperature-results"><h3>Temperature and estimated use</h3>${history}
+        ${totals ? `<ul>${totals}</ul>` : ''}<p class="field-help">${explanation}</p></section>`;
+}
 function openDetail(record) {
-    selectedRecord=record; $('detail-content').innerHTML=resultMarkup(record.estimate,record,record.assumptions); showDialog('detail-dialog');
+    selectedRecord=record;
+    $('detail-content').innerHTML=resultMarkup(record.estimate,record,record.assumptions)
+        + sessionAdditions(record.estimate, record, record.assumptions);
+    showDialog('detail-dialog');
 }
 function openEco(context) {
     ecoContext=context; errorAt('eco-error');
+    if (context === 'live') ecoSessionId = state.active.id;
     const start=context==='live'?new Date(state.active.started_at):fromInput(pending.started_at);
     const end=context==='live'?now():fromInput(pending.ended_at);
     const saved=context==='live'?state.active.eco_at:pending.eco_at;
@@ -185,9 +314,36 @@ async function preview(ecoAt) {
     const estimate=await api('estimate','POST',{...pending,session_id:editId});
     const display={...pending,started_at:fromInput(pending.started_at),ended_at:fromInput(pending.ended_at),eco_at:ecoAt?fromInput(ecoAt):null};
     const settings=editId?state.sessions.find(s=>s.id===editId).assumptions:state.settings;
-    $('result-content').innerHTML=resultMarkup(estimate,display,settings);
+    $('result-content').innerHTML=resultMarkup(estimate,display,settings)+sessionAdditions(estimate,display,settings);
     $('save-session').textContent=editId?'Save changes':'Save session';errorAt('result-error');
     $('eco-dialog').close();showDialog('result-dialog');
+}
+function openTemperatureDialog() {
+    const running = state?.active;
+    if (!running) return;
+    temperatureSessionId = running.id;
+    errorAt('temperature-error');
+    $('live-target-temperature').value = currentTarget(running);
+    $('temperature-time').min = toInput(new Date(new Date(running.started_at).getTime() + 1000));
+    $('temperature-time').max = toInput(now());
+    $('temperature-time').value = toInput(now());
+    $('temperature-time-choice').value = 'now';
+    $('temperature-time-choice').onchange();
+    showDialog('temperature-dialog');
+}
+
+function openStopDialog(earlier) {
+    const running = state?.active;
+    if (!running) return;
+    stopSessionId = running.id;
+    errorAt('stop-error');
+    $('stop-time').min = toInput(new Date(new Date(running.started_at).getTime() + 1000));
+    $('stop-time').value = earlier ? '' : toInput(now());
+    $('stop-time').max = toInput(now());
+    $('stop-choice').value = earlier ? 'earlier' : 'now';
+    $('stop-choice').onchange();
+    showDialog('stop-dialog');
+    if (earlier) $('stop-time').focus();
 }
 function populateSettings() {
     if(!state) return;
@@ -219,40 +375,94 @@ document.addEventListener('click', event=>{
         else toast('Select and copy the invitation link.');return;
     }
     const close=event.target.closest('[data-close]');if(close){$(close.dataset.close).close();return;}
-    const page=event.target.closest('[data-page]');if(page){changePage(page.dataset.page);return;}
+    const page=event.target.closest('[data-page]');if(page){
+        changePage(page.dataset.page);
+        if (page.id === 'budget-settings') $('monthly-budget').focus();
+        return;
+    }
     const detail=event.target.closest('[data-detail]');if(detail&&state){openDetail(state.sessions.find(s=>s.id===Number(detail.dataset.detail)));return;}
     const action=event.target.closest('[data-action]')?.dataset.action;
     if(action==='method') showDialog('method-dialog');
     if(action==='focus-log'){changePage('overview');$('log-card').scrollIntoView({behavior:'smooth',block:'center'});$('mode-'+mode).focus({preventScroll:true});}
     if(action==='live-eco') openEco('live');
-    if(action==='stop'){errorAt('stop-error');$('stop-time').value=toInput(now());$('stop-time').max=toInput(now());$('stop-choice').value='now';$('stop-time-label').hidden=true;showDialog('stop-dialog');}
+    if(action==='live-temperature') openTemperatureDialog();
+    if(action==='stop'||action==='forgot-stop') openStopDialog(action==='forgot-stop');
     if(action==='discard-live') confirmDelete(state.active.id,true);
 });
 $('mode-live').onclick=()=>{if(!editId)setMode('live');};$('mode-manual').onclick=()=>setMode('manual');
 $('temp-minus').onclick=()=>setTemperature(Number($('temperature').value)-1);$('temp-plus').onclick=()=>setTemperature(Number($('temperature').value)+1);
 $('cancel-edit').onclick=()=>resetForm();
+$('use-last-settings').onclick = () => {
+    copyLastSettings();
+    toast('Previous temperature, fan speed, and room condition filled in.');
+};
+$('add-temperature-change').onclick = () => addTemperatureRow();
+$('manual-temperature-changes').onclick = event => {
+    event.target.closest('[data-remove-temperature-change]')?.closest('.temperature-change-row').remove();
+};
+$('temperature-time-choice').onchange = () => {
+    const earlier = $('temperature-time-choice').value === 'earlier';
+    $('temperature-time-label').hidden = !earlier;
+    $('temperature-time').required = earlier;
+    $('temperature-time').disabled = !earlier;
+    $('temperature-time').max = toInput(now());
+};
+$('temperature-form').onsubmit = event => {
+    event.preventDefault();
+    busy(event.submitter, async () => {
+        await api(`sessions/${temperatureSessionId}/temperature`, 'POST', {
+            temperature: Number($('live-target-temperature').value),
+            at: $('temperature-time-choice').value === 'earlier' ? $('temperature-time').value : null,
+        });
+        if (mode === 'live') temperatureDraft = false;
+        $('temperature-dialog').close();
+        await refreshAfterWrite();
+        toast('Temperature change saved.');
+    }, 'temperature-error');
+};
 $('session-form').onsubmit=event=>{
     event.preventDefault(); if(!state) return;
     const data=Object.fromEntries(new FormData(event.currentTarget));
     data.temperature=Number(data.temperature);
     if(mode==='live') busy($('session-submit'),async()=>{await api('sessions/start','POST',data);temperatureDraft=false;await refreshAfterWrite();toast('Session started. Enjoy the cool.');$('active-session').scrollIntoView({behavior:'smooth',block:'center'});},'session-error');
-    else {pending=data;if(editId)pending.eco_at=state.sessions.find(s=>s.id===editId).eco_at;openEco('manual');}
+    else {
+        try {
+            data.temperature_changes = readTemperatureRows();
+            const start = fromInput(data.started_at);
+            const end = fromInput(data.ended_at);
+            if (end <= start || end > now()) throw new Error('Choose an end time after the start and no later than now.');
+            let previous = start;
+            for (const change of data.temperature_changes) {
+                const time = fromInput(change.at);
+                if (time <= previous || time >= end) throw new Error('Use a different time for each change, between the start and end.');
+                previous = time;
+            }
+            pending=data;
+            if(editId)pending.eco_at=selectedRecord.eco_at;
+            errorAt('session-error');
+            openEco('manual');
+        } catch (error) {
+            errorAt('session-error', error.message);
+        }
+    }
 };
 $('eco-form').onsubmit=event=>{
     event.preventDefault();busy(event.submitter,async()=>{
-        if(ecoContext==='live'){await api(`sessions/${state.active.id}/eco`,'PUT',{eco_at:$('eco-time').value});$('eco-dialog').close();await refreshAfterWrite();toast('Eco time recorded.');}
+        if(ecoContext==='live'){await api(`sessions/${ecoSessionId}/eco`,'PUT',{eco_at:$('eco-time').value});$('eco-dialog').close();await refreshAfterWrite();toast('Eco time recorded.');}
         else await preview($('eco-time').value);
     },'eco-error');
 };
 $('no-eco').onclick=()=>busy($('no-eco'),()=>preview(null),'eco-error');
 $('save-session').onclick=()=>busy($('save-session'),async()=>{
     const record=await api(editId?`sessions/${editId}`:'sessions',editId?'PUT':'POST',pending);
-    $('result-dialog').close();resetForm();await refreshAfterWrite();toast('Session saved to your journal.');openDetail(record);
+    $('result-dialog').close();await refreshAfterWrite();resetForm();toast('Session saved to your journal.');openDetail(record);
 },'result-error');
 $('edit-session').onclick=()=>{
     const s=selectedRecord;editId=s.id;changePage('overview');$('detail-dialog').close();setMode('manual');
     $('mode-live').disabled=true;$('log-heading').textContent='Edit cooling session';$('cancel-edit').hidden=false;
     $('started-at').value=toInput(s.started_at);$('ended-at').value=toInput(s.ended_at);setTemperature(s.temperature);
+    $('manual-temperature-changes').replaceChildren();
+    for (const change of s.temperature_changes ?? []) addTemperatureRow(change);
     $('session-form').querySelector(`input[name="room_heat"][value="${s.room_heat}"]`).checked=true;
     $('fan').value=s.fan;$('notes').value=s.notes||'';$('log-card').scrollIntoView({behavior:'smooth',block:'center'});
     $('mode-hint').textContent='This session keeps its original rate and assumptions.';
@@ -267,10 +477,16 @@ $('confirm-delete').onclick=()=>busy($('confirm-delete'),async()=>{
     await api('sessions/'+deleteTarget,'DELETE');$('confirm-dialog').close();$('detail-dialog').close();
     if(editId===deleteTarget) resetForm();await refreshAfterWrite();toast('Session removed.');
 },'confirm-error');
-$('stop-choice').onchange=()=>{$('stop-time-label').hidden=$('stop-choice').value==='now';$('stop-time').required=$('stop-choice').value==='earlier';};
+$('stop-choice').onchange = () => {
+    const earlier = $('stop-choice').value === 'earlier';
+    $('stop-time-label').hidden = !earlier;
+    $('stop-time').required = earlier;
+    $('stop-time').disabled = !earlier;
+    $('stop-time').max = toInput(now());
+};
 $('stop-form').onsubmit=event=>{
     event.preventDefault();busy(event.submitter,async()=>{
-        const record=await api(`sessions/${state.active.id}/stop`,'POST',{ended_at:$('stop-choice').value==='earlier'?$('stop-time').value:null});
+        const record=await api(`sessions/${stopSessionId}/stop`,'POST',{ended_at:$('stop-choice').value==='earlier'?$('stop-time').value:null});
         $('stop-dialog').close();await refreshAfterWrite();toast('Cooling session finished and saved.');openDetail(record);
     },'stop-error');
 };

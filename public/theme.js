@@ -29,3 +29,20 @@
         apply(current());
     });
 })();
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-password-toggle]').forEach(button => {
+        const field = document.getElementById(button.getAttribute('aria-controls'));
+        if (!field) return;
+
+        button.hidden = false;
+        button.addEventListener('click', () => {
+            const showPassword = field.type === 'password';
+            field.type = showPassword ? 'text' : 'password';
+
+            const action = showPassword ? 'Hide' : 'Show';
+            button.textContent = action;
+            button.setAttribute('aria-label', `${action} ${button.dataset.passwordToggle}`);
+        });
+    });
+});

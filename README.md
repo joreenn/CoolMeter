@@ -9,15 +9,20 @@ CoolMeter estimates the electricity used by an **LG LA100ENT 1 HP inverter windo
 ## Features
 
 - Live Start/Stop tracking that survives closing the browser.
+- A reminder after six hours with a shortcut to enter the actual stop time.
+- Show/Hide controls on sign-in, account setup, and household invitations.
+- Prefill the latest completed session's final temperature, fan speed, and room condition.
 - Manual entry with dates for overnight sessions and correction of forgotten timers.
 - Room warmth, target temperature, fan speed, and session notes.
 - An Eco-time popup during manual entry and an Eco button during live sessions.
 - Estimated session kWh and peso cost, with an illustrative scenario range.
 - Daily/monthly totals and a seven-day chart, split at Philippine midnight.
+- A monthly peso budget and a current-month comparison of time, estimated kWh, and estimated cost per hour at each temperature.
 - Session details, editing, deletion, month filtering, and CSV export.
 - Editable tariff and power assumptions, saved separately with each session.
 - Separate household sign-ins with owner-created, email-bound invitation links that expire after 48 hours.
 - One shared AC timer and session history, with owner-only invitation and access management.
+- Session details record who started and stopped the timer, or who logged a manual session.
 - Larger text, clearer contrast, phone layouts that fit the screen, and saved light/dark theme preferences.
 - A blue/slate dark theme and an AC illustration that follows the selected temperature, including the running session's target after reload.
 - Initial journal data included in the page, cached public assets, and connection recovery for read requests.
@@ -91,9 +96,10 @@ Cost (PHP)   = estimated kWh × saved electricity rate
 1. **Initial cooling:** assumes 1,030 W for an adjustable cooldown period. Defaults are 10 minutes for a comfortable room, 20 for warm, and 30 for very hot.
 2. **Settled operation:** assumes 670 W after cooldown. This is an uncalibrated modelling assumption, not an LG specification.
 3. **Eco timing:** splits the session at the recorded switch time. Normal and Eco settled input both default to 670 W because this unit's Eco savings have not been measured. Adjust them using measured average power when available.
-4. **Scenario range:** defaults to ±35%, with the upper scenario capped at 1,250 W × duration. This is not a statistical confidence interval or a guaranteed bound; actual consumption can fall outside it.
+4. **Temperature changes:** tap **Change temperature** on the live timer, or add changes with their times when entering or editing a session. After cooldown, CoolMeter adjusts the assumed settled power by 5% per degree from 26°C by default. Settings can change the percentage or set it to zero. For example, at the default 670 W baseline, one settled hour at 26°C plus one at 27°C estimates 1.307 kWh.
+5. **Scenario range:** defaults to ±35%, capped at 1,250 W × duration. Actual consumption can fall outside this illustrative range.
 
-Temperature and fan speed are recorded as context without assigning unverified savings percentages. Each session preserves the tariff and assumptions used when it was created. A meter measuring the AC's own consumption is needed for actual kWh.
+The temperature adjustment is a configurable modelling assumption. A meter measuring the AC's own consumption is needed for actual kWh. Fan speed is recorded for reference. Each session preserves its tariff and power assumptions. Older sessions retain their saved model when you open or edit them. Adding a temperature change to a session from before this feature also saves the current temperature assumption with that session.
 
 ### Davao Light tariff
 

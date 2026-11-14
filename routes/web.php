@@ -29,6 +29,7 @@ Route::prefix('api')->controller(CoolingController::class)->group(function () {
     Route::post('sessions/start', 'start');
     Route::put('sessions/{session}', 'update');
     Route::put('sessions/{session}/eco', 'eco');
+    Route::post('sessions/{session}/temperature', 'temperature');
     Route::post('sessions/{session}/stop', 'stop');
     Route::delete('sessions/{session}', 'destroy');
     Route::put('settings', 'settings');

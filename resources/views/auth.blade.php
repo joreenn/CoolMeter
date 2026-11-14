@@ -4,8 +4,9 @@
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#143e35"><meta name="referrer" content="no-referrer">
     <title>{{ $setup ? 'Set up your journal' : 'Sign in' }} · CoolMeter</title>
-    <script src="/theme.js?v=7"></script>
-    <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app.css?v=7">
+    <script src="/theme.js?v=9"></script>
+    <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app.css?v=9">
+    @include('partials.password-field-styles')
 </head>
 <body class="auth-page"><section class="auth-card" aria-label="CoolMeter account">
     <div class="auth-top"><a href="/" class="auth-brand"><img src="/icon.svg" alt="">CoolMeter<span class="brand-dot">.</span></a><button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch color theme">Change theme</button></div>
@@ -15,9 +16,21 @@
     <form method="POST" action="{{ $setup ? url()->current() : route('login') }}">
         @csrf
         <label>Email address<input name="email" type="email" autocomplete="username" maxlength="254" value="{{ old('email') }}" required autofocus></label>
-        <label>Password<input name="password" type="password" autocomplete="{{ $setup ? 'new-password' : 'current-password' }}" {{ $setup ? 'minlength=12' : '' }} required></label>
+        @include('partials.password-field', [
+            'name' => 'password',
+            'label' => 'Password',
+            'description' => 'password',
+            'autocomplete' => $setup ? 'new-password' : 'current-password',
+            'minlength' => $setup ? 12 : null,
+        ])
         @if($setup)
-            <label>Confirm password<input name="password_confirmation" type="password" minlength="12" autocomplete="new-password" required></label>
+            @include('partials.password-field', [
+                'name' => 'password_confirmation',
+                'label' => 'Confirm password',
+                'description' => 'confirmation password',
+                'autocomplete' => 'new-password',
+                'minlength' => 12,
+            ])
             <p class="field-help">Use at least 12 characters. Keep your password in a safe place.</p>
         @else
             <label class="remember"><input type="checkbox" name="remember" value="1">Keep me signed in on this device</label>

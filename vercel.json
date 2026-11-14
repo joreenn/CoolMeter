@@ -37,7 +37,7 @@
     ],
     "routes": [
         {
-            "src": "/(app\\.css|app\\.js|theme\\.js|icon\\.svg|icon-192\\.png|icon-512\\.png|manifest\\.webmanifest|sw\\.js|offline\\.html)",
+            "src": "/(app\\.css|app\\.js|theme\\.js|insights\\.js|icon\\.svg|icon-192\\.png|icon-512\\.png|manifest\\.webmanifest|sw\\.js|offline\\.html)",
             "dest": "/public/$1",
             "headers": {
                 "X-Content-Type-Options": "nosniff"
