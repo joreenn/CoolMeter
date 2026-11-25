@@ -19,7 +19,23 @@ class EnergyEstimator
 
         $roomFactor = ['comfortable' => 0.5, 'warm' => 1, 'hot' => 1.5][$input['room_heat']];
         $coolUntil = $startTime + (int) round($settings['cooldown_minutes'] * $roomFactor * 60);
-        $ecoTime = empty($input['eco_at']) ? null : CarbonImmutable::parse($input['eco_at'], 'Asia/Manila')->timestamp;
+        $ecoEnabled = false;
+        $ecoChanges = [];
+        if (isset($input['eco_changes'])) {
+            foreach ($input['eco_changes'] as $change) {
+                $changedAt = CarbonImmutable::parse($change['at'], 'Asia/Manila')->timestamp;
+                if ($changedAt >= $startTime && $changedAt < $endTime) {
+                    $ecoChanges[$changedAt] = (bool) $change['enabled'];
+                }
+            }
+        } elseif (!empty($input['eco_at'])) {
+            // Older sessions contain one Eco-on time instead of a timeline.
+            $ecoTime = CarbonImmutable::parse($input['eco_at'], 'Asia/Manila')->timestamp;
+            $ecoEnabled = $ecoTime <= $startTime;
+            if ($ecoTime > $startTime && $ecoTime < $endTime) {
+                $ecoChanges[$ecoTime] = true;
+            }
+        }
 
         $temperature = (int) ($input['temperature'] ?? self::REFERENCE_TEMPERATURE);
         $temperatureChanges = [];
@@ -30,10 +46,8 @@ class EnergyEstimator
             }
         }
 
-        $points = [$startTime, $endTime, min($endTime, $coolUntil), ...array_keys($temperatureChanges)];
-        if ($ecoTime !== null && $ecoTime > $startTime && $ecoTime < $endTime) {
-            $points[] = $ecoTime;
-        }
+        $points = [$startTime, $endTime, min($endTime, $coolUntil),
+            ...array_keys($temperatureChanges), ...array_keys($ecoChanges)];
         $points = array_unique($points);
         sort($points);
 
@@ -49,6 +63,7 @@ class EnergyEstimator
         for ($index = 0; $index < $segmentCount; $index++) {
             $segmentStart = $points[$index];
             $temperature = $temperatureChanges[$segmentStart] ?? $temperature;
+            $ecoEnabled = $ecoChanges[$segmentStart] ?? $ecoEnabled;
             $segmentFrom = max($from, $segmentStart);
             $segmentTo = min($to, $points[$index + 1]);
             if ($segmentTo <= $segmentFrom) {
@@ -57,7 +72,7 @@ class EnergyEstimator
 
             $seconds = $segmentTo - $segmentFrom;
             $cooling = $segmentFrom < $coolUntil;
-            $isEco = $ecoTime !== null && $segmentFrom >= $ecoTime;
+            $isEco = $ecoEnabled;
             $watts = $cooling ? $settings['rated_watts'] : $settings[$isEco ? 'eco_watts' : 'normal_watts'];
             if (!$cooling && $temperatureEffect > 0) {
                 $watts = max(50, $watts * (1 + $temperatureEffect * (self::REFERENCE_TEMPERATURE - $temperature)));

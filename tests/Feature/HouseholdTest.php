@@ -74,7 +74,7 @@ class HouseholdTest extends TestCase
         CarbonImmutable::setTestNow(CarbonImmutable::now()->addMinutes(15));
         \Illuminate\Support\Carbon::setTestNow(CarbonImmutable::now());
         try {
-            $this->putJson('/api/sessions/'.$id.'/eco', ['eco_at' => CarbonImmutable::now()->subMinutes(5)->format('Y-m-d\TH:i')])->assertOk();
+            $this->ecoWithRevision($id, ['eco_at' => CarbonImmutable::now()->subMinutes(5)->format('Y-m-d\TH:i')])->assertOk();
             $this->postJson('/api/sessions/'.$id.'/stop')->assertOk();
             $this->actingAs($this->owner)->getJson('/api/state')->assertOk()->assertJsonCount(1, 'sessions')->assertJsonPath('active', null);
             $saved = CoolingSession::findOrFail($id)->getAttributes();

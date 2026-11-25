@@ -92,10 +92,25 @@ main{margin-left:252px;min-height:100vh;min-width:0}.topbar{min-height:82px;bord
     font-size: 15px;
 }
 .live-actions { flex-wrap: wrap; }
+.eco-change-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 10px;
+    padding-block: 12px;
+    border-bottom: 1px solid var(--line);
+}
+.eco-change-row input, .eco-change-row select { min-width: 0; width: 100%; }
+.eco-history-actions { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-block: 12px; }
+#eco-timeline-rows:empty::after { content: 'No Eco changes recorded. The estimate uses normal cooling for the entire session.'; display: block; color: var(--muted); padding-block: 12px; }
+#eco-form > .btn, #result-dialog > .btn { margin-top: 12px; }
+.edit-conflict p { margin-top: 0; }
 @media (max-width: 860px) {
     .cooling-insights { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 540px) {
     .temperature-change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
     .temperature-change-row .text-button { justify-self: start; }
+    .eco-change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .eco-change-row .text-button { justify-self: start; }
 }

@@ -50,7 +50,7 @@ class SessionTimelineTest extends TestCase
         $this->postJson("/api/sessions/$id/temperature", ['temperature' => 27, 'at' => '2026-11-14T18:00'])->assertUnprocessable();
         $this->postJson("/api/sessions/$id/temperature", ['temperature' => 27, 'at' => '2026-11-14T12:00'])->assertOk();
         $this->postJson("/api/sessions/$id/temperature", ['temperature' => 28, 'at' => '2026-11-14T16:00'])->assertOk();
-        $this->putJson("/api/sessions/$id/eco", ['eco_at' => '2026-11-14T15:00'])->assertOk();
+        $this->ecoWithRevision($id, ['eco_at' => '2026-11-14T15:00'])->assertOk();
         $this->postJson("/api/sessions/$id/stop", ['ended_at' => '2026-11-14T13:00:05'])
             ->assertOk()->assertJsonCount(1, 'temperature_changes')
             ->assertJsonPath('eco_at', null)->assertJsonPath('estimate.hours', 3);
@@ -66,7 +66,7 @@ class SessionTimelineTest extends TestCase
             'ended_at' => '2026-11-01T01:00',
             'temperature_changes' => [['at' => '2026-10-31T23:30', 'temperature' => 27]],
         ];
-        $id = $this->postJson('/api/sessions', $data)->assertCreated()->json('id');
+        $id = $this->createWithPreview($data)->assertCreated()->json('id');
         $state = $this->getJson('/api/state')->assertOk()->assertJsonCount(1, 'temperature_comparison')
             ->assertJsonPath('temperature_comparison.0.temperature', 27)
             ->assertJsonPath('temperature_comparison.0.hours', 1);
@@ -75,9 +75,9 @@ class SessionTimelineTest extends TestCase
 
         $withoutChanges = $data;
         unset($withoutChanges['temperature_changes']);
-        $this->putJson("/api/sessions/$id", $withoutChanges)->assertOk()->assertJsonCount(1, 'temperature_changes');
+        $this->updateWithPreview($id, $withoutChanges)->assertOk()->assertJsonCount(1, 'temperature_changes');
         $bad = array_replace($data, ['temperature_changes' => [['at' => '2026-11-01T01:00', 'temperature' => 27]]]);
-        $this->putJson("/api/sessions/$id", $bad)->assertUnprocessable();
+        $this->updateWithPreview($id, $bad)->assertUnprocessable();
         $this->assertCount(1, CoolingSession::findOrFail($id)->temperature_changes);
     }
 }

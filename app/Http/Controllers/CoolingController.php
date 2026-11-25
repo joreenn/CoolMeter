@@ -3,18 +3,20 @@ namespace App\Http\Controllers;
 use App\Models\CoolingSession;
 use App\Models\CoolingSetting;
 use App\Services\EnergyEstimator;
+use App\Services\SessionPreview;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 class CoolingController extends Controller {
-    public function __construct(private EnergyEstimator $estimator) {}
+    public function __construct(private EnergyEstimator $estimator, private SessionPreview $previews) {}
     private function inputFor(CoolingSession $s): array {
         return [
             'started_at' => $s->started_at, 'ended_at' => $s->ended_at, 'eco_at' => $s->eco_at,
             'room_heat' => $s->room_heat, 'temperature' => $s->temperature,
             'temperature_changes' => $s->temperature_changes ?? [],
+            'eco_changes' => $s->eco_changes,
         ];
     }
     public function dashboard() {
@@ -89,6 +91,10 @@ class CoolingController extends Controller {
             'temperature_changes.*' => ['required', 'array:at,temperature'],
             'temperature_changes.*.at' => ['required', $format],
             'temperature_changes.*.temperature' => ['required', 'integer', 'between:16,30'],
+            'eco_changes' => ['sometimes', 'array', 'list', 'max:100'],
+            'eco_changes.*' => ['required', 'array:at,enabled'],
+            'eco_changes.*.at' => ['required', $format],
+            'eco_changes.*.enabled' => ['required', 'boolean'],
         ]);
         if (CarbonImmutable::parse($data['ended_at'])->timestamp - CarbonImmutable::parse($data['started_at'])->timestamp > 7 * 86400) {
             throw ValidationException::withMessages(['ended_at' => 'A manual session can be at most 7 days long.']);
@@ -116,14 +122,10 @@ class CoolingController extends Controller {
         ksort($timeline);
         return array_values($timeline);
     }
-    private function sessionAssumptions(?CoolingSession $session = null, array $changes = []): array
+    private function sessionAssumptions(?CoolingSession $session = null): array
     {
         $settings = $session?->assumptions ?? CoolingSetting::current();
         unset($settings['monthly_budget']);
-        if ($changes !== [] && !array_key_exists('temperature_percent_per_degree', $settings)) {
-            $settings['temperature_percent_per_degree'] = CoolingSetting::current()['temperature_percent_per_degree'];
-            $settings['version'] = config('cooling.version');
-        }
         return $settings;
     }
     private function completedInput(Request $request, ?CoolingSession $session = null): array
@@ -134,7 +136,43 @@ class CoolingController extends Controller {
                 $session?->temperature_changes ?? [], CarbonImmutable::parse($data['started_at']), CarbonImmutable::parse($data['ended_at'])
             );
         }
+        if (!array_key_exists('eco_changes', $data)) {
+            $data['eco_changes'] = $session?->eco_changes;
+        }
+        if ($data['eco_changes'] !== null) {
+            $data['eco_changes'] = $this->ecoTimeline(
+                $data['eco_changes'], CarbonImmutable::parse($data['started_at']),
+                CarbonImmutable::parse($data['ended_at'])
+            );
+            $data['eco_at'] = $this->firstEcoTime($data['eco_changes']);
+        }
         return $data;
+    }
+    private function ecoTimeline(array $changes, CarbonImmutable $start, CarbonImmutable $end, bool $allowEnd = false): array
+    {
+        $timeline = [];
+        foreach ($changes as $change) {
+            $at = CarbonImmutable::parse($change['at'], 'Asia/Manila')->setTimezone('Asia/Manila');
+            if ($at->lt($start) || $at->gt($end) || (!$allowEnd && $at->eq($end))) {
+                throw ValidationException::withMessages(['eco_changes' => 'Eco changes must fall within this session.']);
+            }
+            if (isset($timeline[$at->timestamp])) {
+                throw ValidationException::withMessages(['eco_changes' => 'Use a different time for each Eco change.']);
+            }
+            $timeline[$at->timestamp] = ['at' => $at->toIso8601String(), 'enabled' => (bool) $change['enabled']];
+        }
+        ksort($timeline);
+        return array_values($timeline);
+    }
+
+    private function firstEcoTime(array $changes): ?string
+    {
+        foreach ($changes as $change) {
+            if ($change['enabled']) {
+                return $change['at'];
+            }
+        }
+        return null;
     }
     private function memberName(Request $request): ?string
     {
@@ -144,16 +182,23 @@ class CoolingController extends Controller {
     public function estimate(Request $r) {
         $r->validate(['session_id' => ['nullable', 'integer', 'exists:cooling_sessions,id']]);
         $session = $r->filled('session_id') ? CoolingSession::findOrFail($r->input('session_id')) : null;
+        if ($session) {
+            abort_if($session->active_slot, 409, 'Stop the running session before editing it.');
+            $this->previews->requireRevision($r, $session);
+        }
         $data = $this->completedInput($r, $session);
-        $settings = $this->sessionAssumptions($session, $data['temperature_changes']);
+        $settings = $this->sessionAssumptions($session);
         return response()->json($this->estimator->calculate($data, $settings) + [
             'temperature_percent_per_degree' => (float) ($settings['temperature_percent_per_degree'] ?? 0),
+            'assumptions' => $settings,
+            'preview_token' => $this->previews->issue($r, $data, $settings, $session),
+            'revision' => $session?->revision,
         ]);
     }
     public function store(Request $r) {
         $data = $this->completedInput($r);
         return $this->journalWrite(function () use ($data, $r) {
-            $settings = $this->sessionAssumptions();
+            $settings = $this->previews->assumptions($r, $data);
             $this->rejectOverlap($data['started_at'], $data['ended_at']);
             return response()->json(CoolingSession::create($data + [
                 'logged_by_name' => $this->memberName($r),
@@ -166,18 +211,19 @@ class CoolingController extends Controller {
         return $this->journalWrite(function () use ($r, $session) {
             $session = CoolingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             abort_if($session->active_slot, 409, 'Stop the running session before editing it.');
+            $this->previews->requireRevision($r, $session);
             $data = $this->completedInput($r, $session);
-            $settings = $this->sessionAssumptions($session, $data['temperature_changes']);
+            $settings = $this->previews->assumptions($r, $data, $session);
             $this->rejectOverlap($data['started_at'], $data['ended_at'], $session->id);
             $session->update($data + ['assumptions' => $settings, 'estimate' => $this->estimator->calculate($data, $settings)]);
-            return response()->json($session);
+            return response()->json($session->fresh());
         });
     }
     public function start(Request $r) {
         $details = $this->details($r);
         return $this->journalWrite(function () use ($details, $r) {
             abort_if(CoolingSession::where('active_slot', 1)->exists(), 409, 'A session is already running. Refresh to see it.');
-            return response()->json(CoolingSession::create($details + ['started_at' => CarbonImmutable::now('Asia/Manila'),
+            return response()->json(CoolingSession::create($details + ['started_at' => CarbonImmutable::now('Asia/Manila')->startOfSecond(),
                 'active_slot' => 1, 'started_by_name' => $this->memberName($r),
                 'assumptions' => $this->sessionAssumptions()]), 201);
         });
@@ -205,22 +251,42 @@ class CoolingController extends Controller {
             $changes = $this->timeline($changes, $running->started_at, $now, true);
             $running->update([
                 'temperature_changes' => $changes,
-                'assumptions' => $this->sessionAssumptions($running, $changes),
+                'assumptions' => $this->sessionAssumptions($running),
             ]);
             return response()->json($running);
         });
     }
     public function eco(Request $r, CoolingSession $session) {
         return $this->journalWrite(function () use ($r, $session) {
-        $session = CoolingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
-        abort_unless($session->active_slot, 409, 'This session has already stopped.');
-        $data = $r->validate(['eco_at' => ['required', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s', 'before_or_equal:now']]);
-        $eco = CarbonImmutable::parse($data['eco_at'], 'Asia/Manila');
-        if ($eco->lt($session->started_at->startOfMinute())) {
-            throw ValidationException::withMessages(['eco_at' => 'Eco time must be within this session.']);
-        }
-        $session->update(['eco_at' => $eco->max($session->started_at)]);
-        return response()->json($session);
+            $session = CoolingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
+            abort_unless($session->active_slot, 409, 'This session has already stopped.');
+            $this->previews->requireRevision($r, $session);
+            if ($r->exists('eco_changes')) {
+                $data = $r->validate([
+                    'eco_changes' => ['present', 'array', 'list', 'max:100'],
+                    'eco_changes.*' => ['required', 'array:at,enabled'],
+                    'eco_changes.*.at' => ['required', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s', 'before_or_equal:now'],
+                    'eco_changes.*.enabled' => ['required', 'boolean'],
+                ]);
+                $changes = $this->ecoTimeline($data['eco_changes'], $session->started_at, CarbonImmutable::now('Asia/Manila'), true);
+            } else {
+                // Keep the earlier single-switch client usable, while preventing it
+                // from discarding a multi-switch timeline it cannot display.
+                $changes = $session->eco_changes;
+                abort_if(is_array($changes) && count($changes) > 1, 409, 'Refresh CoolMeter to edit this Eco timeline.');
+                $data = $r->validate(['eco_at' => ['present', 'nullable', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s', 'before_or_equal:now']]);
+                $changes = [];
+                if (!empty($data['eco_at'])) {
+                    $at = CarbonImmutable::parse($data['eco_at'], 'Asia/Manila');
+                    if ($at->lt($session->started_at->startOfMinute())) {
+                        throw ValidationException::withMessages(['eco_at' => 'Eco time must be within this session.']);
+                    }
+                    $changes[] = ['at' => $at->max($session->started_at), 'enabled' => true];
+                }
+                $changes = $this->ecoTimeline($changes, $session->started_at, CarbonImmutable::now('Asia/Manila'), true);
+            }
+            $session->update(['eco_changes' => $changes, 'eco_at' => $this->firstEcoTime($changes)]);
+            return response()->json($session->fresh());
         });
     }
     public function stop(Request $r, CoolingSession $session) {
@@ -239,10 +305,15 @@ class CoolingController extends Controller {
             'temperature_changes' => array_values(array_filter($session->temperature_changes ?? [],
                 fn ($change) => CarbonImmutable::parse($change['at'])->lt($end))),
         ];
+        if ($session->eco_changes !== null) {
+            $times['eco_changes'] = array_values(array_filter($session->eco_changes,
+                fn ($change) => CarbonImmutable::parse($change['at'])->lt($end)));
+            $times['eco_at'] = $this->firstEcoTime($times['eco_changes']);
+        }
         $input = array_replace($this->inputFor($session), $times);
         $session->update($times + ['active_slot' => null, 'stopped_by_name' => $this->memberName($r),
             'estimate' => $this->estimator->calculate($input, $session->assumptions)]);
-        return response()->json($session);
+        return response()->json($session->fresh());
         });
     }
     private function rejectOverlap($start, $end, ?int $except = null): void {
@@ -253,9 +324,11 @@ class CoolingController extends Controller {
             throw ValidationException::withMessages(['started_at' => 'These times overlap another session for your AC.']);
         }
     }
-    public function destroy(CoolingSession $session) {
-        return $this->journalWrite(function () use ($session) {
-            CoolingSession::whereKey($session->id)->firstOrFail()->delete();
+    public function destroy(Request $request, CoolingSession $session) {
+        return $this->journalWrite(function () use ($request, $session) {
+            $current = CoolingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
+            $this->previews->requireRevision($request, $current);
+            $current->delete();
             return response()->noContent();
         });
     }
@@ -284,14 +357,17 @@ class CoolingController extends Controller {
     public function export() {
         return response()->streamDownload(function () {
             $out = fopen('php://output', 'w'); fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Start (Asia/Manila)', 'End (Asia/Manila)', 'Eco start', 'Temperature C', 'Room', 'Fan', 'Hours', 'Estimated kWh', 'Estimated PHP', 'Rate PHP/kWh', 'Low kWh', 'High kWh', 'Temperature changes (PHT)', 'Started by', 'Stopped by', 'Logged by'], escape: '');
+            fputcsv($out, ['Start (Asia/Manila)', 'End (Asia/Manila)', 'Eco start', 'Temperature C', 'Room', 'Fan', 'Hours', 'Estimated kWh', 'Estimated PHP', 'Rate PHP/kWh', 'Low kWh', 'High kWh', 'Temperature changes (PHT)', 'Started by', 'Stopped by', 'Logged by', 'Eco changes (PHT)'], escape: '');
             foreach (CoolingSession::whereNotNull('ended_at')->orderBy('started_at')->cursor() as $s) {
                 $e = $s->estimate;
                 fputcsv($out, [$s->started_at->format('Y-m-d H:i:s'), $s->ended_at->format('Y-m-d H:i:s'),
                     $s->eco_at?->format('Y-m-d H:i:s'), $s->temperature, $s->room_heat, $s->fan,
                     $e['hours'], $e['kwh'], $e['cost'], $e['rate'], $e['low_kwh'], $e['high_kwh'],
                     implode('; ', array_map(fn ($change) => CarbonImmutable::parse($change['at'])->format('Y-m-d H:i:s').' '.(int) $change['temperature'].' C', $s->temperature_changes ?? [])),
-                    $this->csvName($s->started_by_name), $this->csvName($s->stopped_by_name), $this->csvName($s->logged_by_name)], escape: '');
+                    $this->csvName($s->started_by_name), $this->csvName($s->stopped_by_name), $this->csvName($s->logged_by_name),
+                    $s->eco_changes === null ? '' : implode('; ', array_map(
+                        fn ($change) => CarbonImmutable::parse($change['at'])->format('Y-m-d H:i:s').' '.($change['enabled'] ? 'on' : 'off'),
+                        $s->eco_changes))], escape: '');
             }
             fclose($out);
         }, 'coolmeter-sessions-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
