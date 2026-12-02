@@ -114,3 +114,14 @@ main{margin-left:252px;min-height:100vh;min-width:0}.topbar{min-height:82px;bord
     .eco-change-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
     .eco-change-row .text-button { justify-self: start; }
 }
+
+/* Keep tariff updates separate from power and budget changes. */
+.rate-update-button { width: 100%; margin-top: 18px; }
+.power-settings-form { min-width: 0; display: grid; gap: 24px; align-content: start; }
+.rate-settings-card { align-self: start; min-width: 0; scroll-margin-top: 20px; }
+.rate-settings-card .form-fields { gap: 16px; }
+.rate-settings-card label[for="electricity-rate"] { margin-bottom: -12px; }
+.rate-settings-card .field-help { margin: 0; }
+#rate-message:empty { display: none; }
+#rate-message { color: var(--green); margin: 0; overflow-wrap: anywhere; }
+#rate-form input { min-width: 0; width: 100%; }

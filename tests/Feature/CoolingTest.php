@@ -11,6 +11,12 @@ class CoolingTest extends TestCase {
     protected function setUp(): void {
         parent::setUp(); CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-29 20:00:00', 'Asia/Manila'));
         \Illuminate\Support\Carbon::setTestNow(CarbonImmutable::now());
+        config([
+            'cooling.rate' => 13.33, 'cooling.rate_from' => '2026-10-11', 'cooling.rate_until' => '2026-11-10',
+            'cooling.rate_source' => 'News Fort reporting Davao Light’s October 2026 advisory',
+            'cooling.rate_source_url' => 'https://www.newsfortph.com/local-news/davao-light-residential-rate-rises-by-0-09-per-kwh-for-october-billing',
+            'cooling.rate_status' => 'reported',
+        ]);
     }
     protected function tearDown(): void {
         CarbonImmutable::setTestNow(); \Illuminate\Support\Carbon::setTestNow(); parent::tearDown();

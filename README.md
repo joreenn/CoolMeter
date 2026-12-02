@@ -105,9 +105,9 @@ The temperature adjustment is a configurable modelling assumption. A meter measu
 
 ### Davao Light tariff
 
-The initial seed rate is **₱13.33/kWh** for **October 11–November 10, 2026**, based on [News Fort's report of Davao Light's advisory](https://www.newsfortph.com/local-news/davao-light-residential-rate-rises-by-0-09-per-kwh-for-october-billing). It is labelled as reported and is not an automatically updated current rate.
+The reported default rate is **₱13.48/kWh** for **November 11–December 10, 2026**, based on [Mindanao Times' December 2 report of Davao Light's advisory](https://www.mindanaotimes.com.ph/dlpc-november-rate-up-now-p13-48-per-kwh/). It is labelled as reported; the app does not fetch future announcements automatically. The December 3 migration updates only the previous known reported tariff, preserving custom rates and all existing sessions.
 
-Update the rate and billing dates in Settings from your bill or the [official Davao Light rates page](https://www.davaolight.com/customer-services/faqs-rates). Sessions outside the saved period are flagged. Cost estimates concern the AC; fixed charges and household discounts can affect your actual bill.
+Use **Update electricity rate** on the overview, or **Settings → Update electricity rate**. Enter the overall residential pesos per kWh and billing dates from your bill or the [official Davao Light rates page](https://www.davaolight.com/customer-services/faqs-rates), then tap **Save electricity rate**. New session calculations use the saved rate automatically; estimated kWh does not change. Rate updates are separate from power and budget settings. Completed sessions, running timers, and already-reviewed estimates keep their saved assumptions. Sessions outside the saved period are flagged. Cost estimates concern the AC; fixed charges and household discounts can affect your actual bill.
 
 ## Checks
 

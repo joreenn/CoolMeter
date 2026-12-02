@@ -1,0 +1,244 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\CoolingSession;
+use App\Models\CoolingSetting;
+use App\Models\User;
+use App\Services\EnergyEstimator;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+class RateSettingsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const TARIFF_FIELDS = ['rate', 'rate_from', 'rate_until', 'rate_source', 'rate_source_url', 'rate_status'];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo(now()->setDate(2026, 12, 3)->setTime(18, 0, 0));
+        config(['journal.require_login' => true]);
+        $this->actingAs(User::factory()->create());
+    }
+
+    private function entry(array $changes = []): array
+    {
+        return array_replace([
+            'started_at' => '2026-12-03T10:00:00',
+            'ended_at' => '2026-12-03T11:00:00',
+            'eco_at' => null,
+            'eco_changes' => [],
+            'temperature' => 26,
+            'temperature_changes' => [],
+            'room_heat' => 'warm',
+            'fan' => 'low',
+            'notes' => null,
+        ], $changes);
+    }
+
+    private function tariff(array $changes = []): array
+    {
+        return array_replace([
+            'rate' => 14.1234,
+            'rate_from' => '2026-12-11',
+            'rate_until' => '2027-01-10',
+        ], $changes);
+    }
+
+    private function tariffFields(array $settings): array
+    {
+        return array_intersect_key($settings, array_flip(self::TARIFF_FIELDS));
+    }
+
+    private function legacyTariff(): array
+    {
+        return [
+            'rate' => 13.33,
+            'rate_from' => '2026-10-11',
+            'rate_until' => '2026-11-10',
+            'rate_source' => 'News Fort reporting Davao Light’s October 2026 advisory',
+            'rate_source_url' => 'https://www.newsfortph.com/local-news/davao-light-residential-rate-rises-by-0-09-per-kwh-for-october-billing',
+            'rate_status' => 'reported',
+        ];
+    }
+
+    public function test_default_tariff_is_the_reported_november_billing_rate(): void
+    {
+        $settings = $this->getJson('/api/state')->assertOk()->json('settings');
+        $this->assertEqualsWithDelta(13.48, $settings['rate'], 0.000001);
+        $this->assertSame('2026-11-11', $settings['rate_from']);
+        $this->assertSame('2026-12-10', $settings['rate_until']);
+        $this->assertSame('reported', $settings['rate_status']);
+        $this->assertStringContainsString('Mindanao Times', $settings['rate_source']);
+        $this->assertSame('https://www.mindanaotimes.com.ph/dlpc-november-rate-up-now-p13-48-per-kwh/', $settings['rate_source_url']);
+        $quote = $this->postJson('/api/estimate', $this->entry())->assertOk();
+        $quote->assertJsonPath('rate_outside_period', false);
+        $this->assertEqualsWithDelta(13.48, $quote->json('rate'), 0.000001);
+        $this->assertEqualsWithDelta(0.79 * 13.48, $quote->json('cost'), 0.000001);
+    }
+
+    public function test_manual_rate_applies_to_new_previews_saved_sessions_and_timers(): void
+    {
+        $this->putJson('/api/rate', $this->tariff())->assertOk()->assertJsonPath('rate_status', 'manual');
+        $quote = $this->postJson('/api/estimate', $this->entry())->assertOk();
+        $this->assertEqualsWithDelta(14.1234, $quote->json('rate'), 0.000001);
+        $saved = $this->postJson('/api/sessions', $this->entry() + ['preview_token' => $quote->json('preview_token')])
+            ->assertCreated();
+        $this->assertEqualsWithDelta(14.1234, $saved->json('assumptions.rate'), 0.000001);
+        $this->assertEqualsWithDelta($quote->json('cost'), $saved->json('estimate.cost'), 0.000001);
+        $started = $this->postJson('/api/sessions/start', ['temperature' => 26, 'room_heat' => 'warm', 'fan' => 'low'])
+            ->assertCreated();
+        $this->assertEqualsWithDelta(14.1234, $started->json('assumptions.rate'), 0.000001);
+    }
+
+    public function test_rate_change_preserves_saved_running_and_already_reviewed_estimates(): void
+    {
+        $pastId = $this->createWithPreview($this->entry())->assertCreated()->json('id');
+        $past = CoolingSession::findOrFail($pastId);
+        $pastRecord = $past->getRawOriginal();
+        $reviewData = $this->entry(['started_at' => '2026-12-03T12:00:00', 'ended_at' => '2026-12-03T13:00:00']);
+        $quote = $this->postJson('/api/estimate', $reviewData)->assertOk()->json();
+        $activeId = $this->postJson('/api/sessions/start', ['temperature' => 26, 'room_heat' => 'warm', 'fan' => 'low'])
+            ->assertCreated()->json('id');
+        $activeRecord = CoolingSession::findOrFail($activeId)->getRawOriginal();
+
+        $this->putJson('/api/rate', $this->tariff(['rate' => 19.8765]))->assertOk();
+        $this->assertSame($pastRecord, CoolingSession::findOrFail($pastId)->getRawOriginal());
+        $this->assertSame($activeRecord, CoolingSession::findOrFail($activeId)->getRawOriginal());
+        $this->assertEqualsWithDelta(13.48, $this->getJson('/api/state')->json('active.assumptions.rate'), 0.000001);
+        $savedReview = $this->postJson('/api/sessions', $reviewData + ['preview_token' => $quote['preview_token']])->assertCreated();
+        $this->assertEqualsWithDelta($quote['cost'], $savedReview->json('estimate.cost'), 0.000001);
+        $this->assertEqualsWithDelta(13.48, $savedReview->json('assumptions.rate'), 0.000001);
+        $this->postJson('/api/estimate', $this->entry() + ['session_id' => $pastId, 'revision' => $past->revision])
+            ->assertOk()->assertJsonPath('rate', 13.48);
+
+        $this->travel(1)->hours();
+        $stopped = $this->postJson('/api/sessions/'.$activeId.'/stop')->assertOk();
+        $this->assertEqualsWithDelta(13.48, $stopped->json('estimate.rate'), 0.000001);
+        $this->assertEqualsWithDelta(0.79 * 13.48, $stopped->json('estimate.cost'), 0.000001);
+        $this->assertSame($pastRecord, CoolingSession::findOrFail($pastId)->getRawOriginal());
+        $this->assertEqualsWithDelta(19.8765, CoolingSetting::current()['rate'], 0.000001);
+    }
+
+    public function test_tariff_update_preserves_power_budget_and_other_settings_even_if_extra_fields_are_sent(): void
+    {
+        $before = array_replace(CoolingSetting::current(), ['normal_watts' => 850, 'eco_watts' => 500, 'monthly_budget' => 1200]);
+        CoolingSetting::create(['id' => 1, 'values' => $before]);
+        $this->putJson('/api/rate', $this->tariff() + [
+            'normal_watts' => 1250, 'eco_watts' => 50, 'cooldown_minutes' => 120,
+            'uncertainty_percent' => 80, 'temperature_percent_per_degree' => 10,
+            'monthly_budget' => 0, 'model' => 'Another AC', 'rated_watts' => 1,
+            'rate_source' => 'Untrusted source', 'rate_source_url' => 'https://example.test', 'rate_status' => 'reported',
+        ])->assertOk()->assertJsonPath('rate_status', 'manual');
+
+        $after = CoolingSetting::current();
+        $withoutTariff = array_diff_key($before, array_flip(self::TARIFF_FIELDS));
+        $this->assertSame($withoutTariff, array_diff_key($after, array_flip(self::TARIFF_FIELDS)));
+        $this->assertSame('Your manually entered Davao Light rate', $after['rate_source']);
+        $this->assertSame('https://www.davaolight.com/customer-services/faqs-rates', $after['rate_source_url']);
+    }
+
+    public function test_power_only_settings_update_preserves_the_entire_tariff(): void
+    {
+        $this->putJson('/api/rate', $this->tariff())->assertOk();
+        $before = $this->tariffFields(CoolingSetting::current());
+        $this->putJson('/api/settings', [
+            'normal_watts' => 800, 'eco_watts' => 450, 'cooldown_minutes' => 15,
+            'uncertainty_percent' => 40, 'temperature_percent_per_degree' => 4, 'monthly_budget' => 1500,
+        ])->assertOk()->assertJsonPath('normal_watts', 800)->assertJsonPath('monthly_budget', 1500);
+        $this->assertSame($before, $this->tariffFields(CoolingSetting::current()));
+    }
+
+    public function test_legacy_full_settings_update_can_still_change_rate_and_power_together(): void
+    {
+        $payload = array_replace(CoolingSetting::current(), $this->tariff(), ['normal_watts' => 900]);
+        $this->putJson('/api/settings', $payload)->assertOk()->assertJsonPath('normal_watts', 900)
+            ->assertJsonPath('rate_status', 'manual');
+        $this->assertEqualsWithDelta(14.1234, CoolingSetting::current()['rate'], 0.000001);
+        $this->assertSame('2027-01-10', CoolingSetting::current()['rate_until']);
+    }
+
+    public function test_rate_accepts_the_supported_bounds_and_four_decimal_precision(): void
+    {
+        foreach ([0.01, '13.1234', 100] as $rate) {
+            $this->putJson('/api/rate', $this->tariff(['rate' => $rate]))->assertOk();
+            $this->assertEqualsWithDelta((float) $rate, (float) CoolingSetting::current()['rate'], 0.0000001);
+        }
+    }
+
+    public function test_invalid_tariff_input_cannot_partially_change_settings(): void
+    {
+        CoolingSetting::create(['id' => 1, 'values' => CoolingSetting::current()]);
+        $before = CoolingSetting::findOrFail(1)->getRawOriginal();
+        $invalid = [
+            [], ['rate_from' => '2026-12-11', 'rate_until' => '2027-01-10'],
+            $this->tariff(['rate' => 0]), $this->tariff(['rate' => -1]),
+            $this->tariff(['rate' => 100.0001]), $this->tariff(['rate' => 0.0099]),
+            $this->tariff(['rate' => '13.12345']), $this->tariff(['rate' => 'invalid']),
+            $this->tariff(['rate_from' => '2026-13-01']), $this->tariff(['rate_until' => '2026-12-10']),
+            $this->tariff(['rate_until' => null]),
+        ];
+        foreach ($invalid as $payload) {
+            $this->putJson('/api/rate', $payload)->assertUnprocessable();
+            $this->assertSame($before, CoolingSetting::findOrFail(1)->getRawOriginal());
+        }
+    }
+
+    public function test_rate_endpoint_requires_journal_login(): void
+    {
+        auth()->forgetGuards();
+        $this->putJson('/api/rate', $this->tariff())->assertUnauthorized();
+        $this->assertDatabaseCount('cooling_settings', 0);
+    }
+
+    public function test_reported_rate_migration_updates_only_the_known_tariff_and_preserves_sessions(): void
+    {
+        $before = array_replace(CoolingSetting::current(), $this->legacyTariff(), [
+            'normal_watts' => 888, 'monthly_budget' => 1200, 'custom_setting' => 'keep me',
+        ]);
+        CoolingSetting::create(['id' => 1, 'values' => $before]);
+        $entry = $this->entry();
+        CoolingSession::create($entry + [
+            'assumptions' => $before, 'estimate' => app(EnergyEstimator::class)->calculate($entry, $before),
+        ]);
+        CoolingSession::create([
+            'started_at' => now(), 'active_slot' => 1, 'temperature' => 26,
+            'room_heat' => 'warm', 'fan' => 'low', 'assumptions' => $before,
+        ]);
+        $sessions = DB::table('cooling_sessions')->orderBy('id')->get()->all();
+        $migration = require database_path('migrations/2026_12_03_000001_update_reported_davao_light_rate.php');
+        $migration->up();
+
+        $after = CoolingSetting::current();
+        $this->assertEqualsWithDelta(13.48, $after['rate'], 0.000001);
+        $this->assertSame('2026-11-11', $after['rate_from']);
+        $this->assertSame('2026-12-10', $after['rate_until']);
+        $this->assertSame('reported', $after['rate_status']);
+        $this->assertSame(config('cooling.rate_source_url'), $after['rate_source_url']);
+        $this->assertSame(array_diff_key($before, array_flip(self::TARIFF_FIELDS)), array_diff_key($after, array_flip(self::TARIFF_FIELDS)));
+        $this->assertEquals($sessions, DB::table('cooling_sessions')->orderBy('id')->get()->all());
+        $migration->up();
+        $this->assertSame($after, CoolingSetting::current());
+    }
+
+    public function test_reported_rate_migration_preserves_manual_custom_and_newer_tariffs(): void
+    {
+        $migration = require database_path('migrations/2026_12_03_000001_update_reported_davao_light_rate.php');
+        $customizations = [
+            ['rate_status' => 'manual'],
+            ['rate' => 15.4321],
+            ['rate_from' => '2026-12-11', 'rate_until' => '2027-01-10'],
+            ['rate_source' => 'A different report selected by the household'],
+        ];
+        foreach ($customizations as $customization) {
+            $values = array_replace(CoolingSetting::current(), $this->legacyTariff(), $customization, ['normal_watts' => 888]);
+            CoolingSetting::updateOrCreate(['id' => 1], ['values' => $values]);
+            $before = CoolingSetting::findOrFail(1)->getRawOriginal();
+            $migration->up();
+            $this->assertSame($before, CoolingSetting::findOrFail(1)->getRawOriginal());
+        }
+    }
+}

@@ -4,6 +4,7 @@ const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#${name}
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const number = (value, digits = 2) => Number(value || 0).toLocaleString('en-PH', {minimumFractionDigits:digits,maximumFractionDigits:digits});
 const money = (value) => '₱' + number(value);
+const rateMoney = value => '₱' + Number(value || 0).toLocaleString('en-PH', {minimumFractionDigits:2,maximumFractionDigits:4});
 const fmt = (date, options) => new Intl.DateTimeFormat('en-PH', {timeZone:'Asia/Manila',...options}).format(new Date(date));
 const dateLabel = (d) => fmt(d,{month:'short',day:'numeric',year:'numeric'});
 const timeLabel = (d) => fmt(d,{hour:'numeric',minute:'2-digit'});
@@ -237,7 +238,8 @@ function render() {
     $('month-hours').textContent=number(state.month.hours,1); $('today-cost').textContent=money(state.today.cost);
     $('history-count').textContent=state.sessions.length;
     const s=state.settings;
-    $('rate-number').innerHTML=money(s.rate)+' <span>/ kWh</span>';
+    renderSavedRate();
+    $('rate-number').innerHTML=rateMoney(s.rate)+' <span>/ kWh</span>';
     $('rate-period').textContent=dateLabel(s.rate_from+'T12:00:00+08:00')+' – '+dateLabel(s.rate_until+'T12:00:00+08:00');
     $('rate-source').textContent=(s.rate_status==='reported'?'Reported rate':'Manually set rate')+' · view source ↗';
     $('rate-source').href=s.rate_source_url;
@@ -332,7 +334,7 @@ function renderActive() {
 }
 function resultMarkup(e, data, settings) {
     const ecoSummary=ecoChanges(data).some(change=>change.enabled) ? `${number(e.eco_minutes,1)} min recorded in Eco` : 'Not used';
-    return `<div class="result-summary"><div><span>Estimated session cost</span><strong>${money(e.cost)}</strong><p>Scenario: ${money(e.low_cost)} – ${money(e.high_cost)}</p></div><div><span>Estimated energy used</span><strong>${number(e.kwh)} <small>kWh</small></strong><p>Scenario: ${number(e.low_kwh)} – ${number(e.high_kwh)} kWh</p></div></div><dl class="result-meta"><div><dt>AC turned on</dt><dd>${dateLabel(data.started_at)} · ${timeLabel(data.started_at)}</dd></div><div><dt>AC turned off</dt><dd>${dateLabel(data.ended_at)} · ${timeLabel(data.ended_at)}</dd></div><div><dt>Cooling duration</dt><dd>${duration(e.hours)}</dd></div><div><dt>Eco mode</dt><dd>${ecoSummary}</dd></div><div><dt>Room & settings</dt><dd>${esc({comfortable:'Comfortable',warm:'Warm',hot:'Very hot'}[data.room_heat])} · ${data.temperature}°C · ${esc(data.fan)} fan</dd></div><div><dt>Saved electricity rate</dt><dd>${money(e.rate)} / kWh</dd></div></dl>${data.notes?`<p class="result-note">Note: ${esc(data.notes)}</p>`:''}<p class="result-note">Assumed initial cooling: ${number(e.cooldown_minutes,0)} min at ${settings.rated_watts} W. Settled input: ${settings.normal_watts} W normal / ${settings.eco_watts} W Eco.<br>Illustrative ±${settings.uncertainty_percent}% range, capped at ${settings.max_watts} W × duration; actual usage can fall outside it.</p><p class="result-note">Rate: ${esc(settings.rate_source)}. ${dateLabel(settings.rate_from+'T12:00:00+08:00')} – ${dateLabel(settings.rate_until+'T12:00:00+08:00')}.</p>${e.rate_outside_period?'<div class="rate-alert">This session falls outside the saved rate’s billing period. Its cost uses that rate as an assumption. Check the applicable rate before relying on the cost.</div>':''}`;
+    return `<div class="result-summary"><div><span>Estimated session cost</span><strong>${money(e.cost)}</strong><p>Scenario: ${money(e.low_cost)} – ${money(e.high_cost)}</p></div><div><span>Estimated energy used</span><strong>${number(e.kwh)} <small>kWh</small></strong><p>Scenario: ${number(e.low_kwh)} – ${number(e.high_kwh)} kWh</p></div></div><dl class="result-meta"><div><dt>AC turned on</dt><dd>${dateLabel(data.started_at)} · ${timeLabel(data.started_at)}</dd></div><div><dt>AC turned off</dt><dd>${dateLabel(data.ended_at)} · ${timeLabel(data.ended_at)}</dd></div><div><dt>Cooling duration</dt><dd>${duration(e.hours)}</dd></div><div><dt>Eco mode</dt><dd>${ecoSummary}</dd></div><div><dt>Room & settings</dt><dd>${esc({comfortable:'Comfortable',warm:'Warm',hot:'Very hot'}[data.room_heat])} · ${data.temperature}°C · ${esc(data.fan)} fan</dd></div><div><dt>Saved electricity rate</dt><dd>${rateMoney(e.rate)} / kWh</dd></div></dl>${data.notes?`<p class="result-note">Note: ${esc(data.notes)}</p>`:''}<p class="result-note">Assumed initial cooling: ${number(e.cooldown_minutes,0)} min at ${settings.rated_watts} W. Settled input: ${settings.normal_watts} W normal / ${settings.eco_watts} W Eco.<br>Illustrative ±${settings.uncertainty_percent}% range, capped at ${settings.max_watts} W × duration; actual usage can fall outside it.</p><p class="result-note">Rate: ${esc(settings.rate_source)}. ${dateLabel(settings.rate_from+'T12:00:00+08:00')} – ${dateLabel(settings.rate_until+'T12:00:00+08:00')}.</p>${e.rate_outside_period?'<div class="rate-alert">This session falls outside the saved rate’s billing period. Its cost uses that rate as an assumption. Check the applicable rate before relying on the cost.</div>':''}`;
 }
 function sessionAdditions(estimate, record, settings) {
     const people = [
@@ -463,10 +465,28 @@ function openStopDialog(earlier) {
     showDialog('stop-dialog');
     if (earlier) $('stop-time').focus();
 }
-function populateSettings() {
+function populatePowerSettings() {
     if(!state) return;
     for(const element of $('settings-form').elements) if(element.name&&state.settings[element.name]!==undefined) element.value=state.settings[element.name];
 }
+function rateExample() {
+    const input=$('electricity-rate'), value=Number(input.value);
+    $('rate-cost-example').textContent=input.value&&input.validity.valid
+        ? `At this rate, 1 kWh costs ${rateMoney(value)}. A 2 kWh session costs ${money(2*value)}.`
+        : 'Enter a valid rate to see an example cost.';
+}
+function renderSavedRate() {
+    const settings=state.settings;
+    $('saved-rate-summary').textContent=`Saved rate: ${rateMoney(settings.rate)} / kWh · ${dateLabel(settings.rate_from+'T12:00:00+08:00')} – ${dateLabel(settings.rate_until+'T12:00:00+08:00')}`;
+}
+function populateRateSettings() {
+    if(!state) return;
+    for(const element of $('rate-form').elements) if(element.name&&state.settings[element.name]!==undefined) element.value=state.settings[element.name];
+    renderSavedRate();
+    $('rate-form').elements.rate_until.min=$('rate-form').elements.rate_from.value;
+    rateExample();
+}
+function populateSettings() { populatePowerSettings();populateRateSettings(); }
 async function loadHousehold() {
     if(!$('household-members'))return;
     household=await api('household');
@@ -515,6 +535,7 @@ document.addEventListener('click', event=>{
     const page=event.target.closest('[data-page]');if(page){
         changePage(page.dataset.page);
         if (page.id === 'budget-settings') $('monthly-budget').focus();
+        if(page.hasAttribute('data-focus-rate')) { $('rate-form').scrollIntoView({block:'start',behavior:'instant'});$('electricity-rate').focus({preventScroll:true}); }
         return;
     }
     const detail=event.target.closest('[data-detail]');if(detail&&state){openDetail(state.sessions.find(s=>s.id===Number(detail.dataset.detail)));return;}
@@ -644,10 +665,30 @@ $('stop-form').onsubmit=event=>{
         $('stop-dialog').close();await refreshAfterWrite();toast('Cooling session finished and saved.');openDetail(record);
     },'stop-error');
 };
+$('rate-form').addEventListener('input',()=>{
+    $('rate-message').textContent='';errorAt('rate-error');
+    $('rate-form').elements.rate_until.min=$('rate-form').elements.rate_from.value;
+    rateExample();
+});
+$('rate-form').onsubmit=event=>{
+    event.preventDefault();
+    const data=Object.fromEntries(new FormData(event.currentTarget));
+    busy(event.submitter,async()=>{
+        $('rate-message').textContent='Saving electricity rate…';
+        try {
+            state.settings=await api('rate','PUT',data);
+        } catch(error) { $('rate-message').textContent='';throw error; }
+        render();populateRateSettings();
+        $('rate-message').textContent=`Saved ${rateMoney(state.settings.rate)} / kWh. New sessions will use this rate automatically.`;
+        toast('Electricity rate updated.');
+        await refreshAfterWrite().catch(()=>toast('Rate saved. Refresh the journal when your connection returns.'));
+    },'rate-error');
+};
 $('settings-form').onsubmit=event=>{
     event.preventDefault();busy(event.submitter,async()=>{
         const data=Object.fromEntries(new FormData(event.currentTarget));
-        await api('settings','PUT',data);await refreshAfterWrite(true);$('settings-message').textContent='Saved. New sessions will use these settings.';toast('Settings saved.');
+        state.settings=await api('settings','PUT',data);render();populatePowerSettings();$('settings-message').textContent='Saved. New sessions will use these settings.';toast('Settings saved.');
+        await refreshAfterWrite().catch(()=>toast('Settings saved. Refresh the journal when your connection returns.'));
     }).catch(()=>{});
 };
 $('history-month').onchange=()=>state&&renderHistory();$('clear-filter').onclick=()=>{$('history-month').value='';if(state)renderHistory();};

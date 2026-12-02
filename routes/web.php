@@ -33,6 +33,7 @@ Route::prefix('api')->controller(CoolingController::class)->group(function () {
     Route::post('sessions/{session}/stop', 'stop');
     Route::delete('sessions/{session}', 'destroy');
     Route::put('settings', 'settings');
+    Route::put('rate', 'rate');
     Route::get('export', 'export');
 });
 });
