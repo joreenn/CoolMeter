@@ -1,9 +1,9 @@
-const CACHE='coolmeter-static-v13';
+const CACHE='coolmeter-static-v15';
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(['/offline.html','/icon.svg'])));self.skipWaiting();});
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('coolmeter-static-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{
     const url=new URL(event.request.url);
-    if(event.request.method==='GET'&&url.origin===self.location.origin&&/^\/(app\.css|app\.js|theme\.js|insights\.js|icon\.svg|icon-192\.png|icon-512\.png)$/.test(url.pathname)) {
+    if(event.request.method==='GET'&&url.origin===self.location.origin&&/^\/(app\.css|experience\.css|app\.js|theme\.js|insights\.js|energy-chart\.js|activity\.js|climate\.js|icon\.svg|icon-192\.png|icon-512\.png)$/.test(url.pathname)) {
         event.respondWith(caches.open(CACHE).then(async cache=>{
             const saved=await cache.match(event.request);if(saved)return saved;
             const response=await fetch(event.request);

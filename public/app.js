@@ -97,12 +97,13 @@ function setTemperature(value, markDraft=true) {
     renderACPreview();
 }
 function renderACPreview() {
-    const followsRunning=mode==='live'&&!editId&&!temperatureDraft&&state?.active;
+    const followsRunning=mode==='live'&&!editId&&state?.active;
     const value=Number(followsRunning?currentTarget(state.active):$('temperature').value);
     if(followsRunning&&Number($('temperature').value)!==value) {setTemperature(value,false);return;}
     $('ac-preview-temperature').textContent=value;
     $('ac-preview-caption').textContent=`${followsRunning?'Running session target':'Selected target'} ${value}°C`;
     $('ac-preview-scene').dataset.running=String(!!state?.active);
+    window.renderCoolingStage?.({state,mode,editId,value});
 }
 function currentTarget(session) {
     return session.temperature_changes?.at(-1)?.temperature ?? session.temperature;
@@ -246,7 +247,8 @@ function render() {
     $('rate-source').href=s.rate_source_url;
     const day=toInput(now()).slice(0,10); $('rate-warning').hidden=day>=s.rate_from&&day<=s.rate_until;
     $('rate-warning').textContent=day>s.rate_until?'Rate period has expired. Update it from your latest bill.':'This rate period has not started yet. Check the rate in Settings.';
-    $('recent-sessions').innerHTML=sessionTable(state.sessions.slice(0,4)); renderHistory(); renderChart(); renderActive(); renderACPreview();
+    $('recent-sessions').innerHTML=sessionTable(state.sessions.slice(0,4)); renderHistory(); renderActive(); renderACPreview();
+    window.renderEnergyExplorer(state);window.renderCoolingActivity(state);
     window.renderCoolingInsights(state);
     $('use-last-settings').hidden=!!editId || !state.sessions.length;
     $('session-submit').disabled=editStale||(mode==='live'&&!!state.active);
@@ -271,11 +273,6 @@ function renderHistory() {
     const records=state.sessions.filter(s=>!filter||toInput(s.started_at).slice(0,7)===filter);
     $('all-sessions').innerHTML=records.length?sessionTable(records):filter?'<div class="empty-state"><h3>No sessions started this month</h3><p>Choose another month or show all sessions.</p></div>':emptyState();
     $('filtered-total').textContent=`${records.length} session${records.length===1?'':'s'} · ${number(records.reduce((a,s)=>a+s.estimate.kwh,0))} kWh · ${money(records.reduce((a,s)=>a+s.estimate.cost,0))}`;
-}
-function renderChart() {
-    const max=Math.max(1,...state.week.map(d=>d.kwh)); const ceiling=Math.max(1,Math.ceil(max*1.15*2)/2);
-    const hasData=state.week.some(d=>d.kwh>0);
-    $('weekly-chart').innerHTML=`<div class="chart-grid">${[1,.5,0].map(f=>`<div class="grid-line"><span>${number(ceiling*f,1)}</span></div>`).join('')}</div><div class="bars">${state.week.map(d=>`<div class="bar-column" role="img" aria-label="${dateLabel(d.date+'T12:00:00+08:00')}: ${number(d.kwh)} kWh, ${money(d.cost)}" title="${dateLabel(d.date+'T12:00:00+08:00')}: ${number(d.kwh)} kWh, ${money(d.cost)}"><div class="bar" style="height:${Math.max(0,d.kwh/ceiling*100)}%">${d.kwh?`<span class="bar-value">${number(d.kwh,1)}</span>`:''}</div><span>${fmt(d.date+'T12:00:00+08:00',{weekday:'short'})}</span></div>`).join('')}</div>${hasData?'':'<div class="chart-empty">Your week is a clean slate.<small>Completed sessions will appear here.</small></div>'}`;
 }
 function liveEstimate(s) {
     const settings = s.assumptions;
@@ -349,11 +346,11 @@ function sessionAdditions(estimate, record, settings) {
     const changes = record.temperature_changes ?? [];
     const effect = Number(estimate.temperature_percent_per_degree ?? settings.temperature_percent_per_degree ?? 0);
     const eco=ecoChanges(record);
-    const ecoHistory=eco.length ? `<section class="temperature-results"><h3>Eco changes</h3><p class="field-help">Eco starts off. Each change applies until the next change or the end of this session.</p><ul>${eco.map(change=>`<li>${dateLabel(eventDate(change.at))} · ${timeLabel(eventDate(change.at))} · Eco ${change.enabled?'on':'off'}</li>`).join('')}</ul></section>` : '';
+    const ecoHistory=window.coolingTimelineMarkup ? window.coolingTimelineMarkup(record) : eco.length ? `<section class="temperature-results"><h3>Eco changes</h3><p class="field-help">Eco starts off. Each change applies until the next change or the end of this session.</p><ul>${eco.map(change=>`<li>${dateLabel(eventDate(change.at))} · ${timeLabel(eventDate(change.at))} · Eco ${change.enabled?'on':'off'}</li>`).join('')}</ul></section>` : '';
     const preserved=!effect ? '<p class="info-box">This session keeps its original calculation: changing the target temperature does not change its assumed power. Its saved rate and power assumptions are preserved.</p>' : '';
     if (!changes.length && !effect) return attribution+ecoHistory+preserved;
 
-    const history = changes.length
+    const history = !window.coolingTimelineMarkup && changes.length
         ? `<ul><li>Started at ${record.temperature}°C</li>${changes.map(change => {
             const at = typeof change.at === 'string' && change.at.length <= 19 ? fromInput(change.at) : change.at;
             return `<li>${dateLabel(at)} · ${timeLabel(at)} · ${Number(change.temperature)}°C</li>`;
@@ -542,6 +539,7 @@ document.addEventListener('click', event=>{
     const detail=event.target.closest('[data-detail]');if(detail&&state){openDetail(state.sessions.find(s=>s.id===Number(detail.dataset.detail)));return;}
     const action=event.target.closest('[data-action]')?.dataset.action;
     if(action==='method') showDialog('method-dialog');
+    if(action==='focus-dial') {$('temperature-dial-panel').scrollIntoView({behavior:'smooth',block:'center'});$('session-target-slider').focus({preventScroll:true});}
     if(action==='focus-log'){changePage('overview');$('log-card').scrollIntoView({behavior:'smooth',block:'center'});$('mode-'+mode).focus({preventScroll:true});}
     if(action==='live-eco') openEco('live');
     if(action==='live-temperature') openTemperatureDialog();
@@ -633,7 +631,7 @@ $('edit-session').onclick=()=>{
     $('manual-temperature-changes').replaceChildren();
     for (const change of s.temperature_changes ?? []) addTemperatureRow(change);
     $('session-form').querySelector(`input[name="room_heat"][value="${s.room_heat}"]`).checked=true;
-    $('fan').value=s.fan;$('notes').value=s.notes||'';$('log-card').scrollIntoView({behavior:'smooth',block:'center'});
+    $('fan').value=s.fan;$('notes').value=s.notes||'';renderACPreview();$('log-card').scrollIntoView({behavior:'smooth',block:'center'});
     $('mode-hint').textContent='This session keeps its original rate and assumptions.';
     const note=legacyTemperatureNote(s);
     $('legacy-calculation-note').textContent=note;$('legacy-calculation-note').hidden=!note;

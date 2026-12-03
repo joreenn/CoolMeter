@@ -6,11 +6,15 @@
     <meta name="theme-color" content="#f2f7fc"><meta name="description" content="Your personal LG air conditioner energy and cost journal.">
     <title>CoolMeter · AC energy &amp; cost</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
-    <script src="/theme.js?v=13"></script>
-    <link rel="stylesheet" href="/app.css?v=13">
+    <script src="/theme.js?v=15"></script>
+    <link rel="stylesheet" href="/app.css?v=15">
+    <link rel="stylesheet" href="/experience.css?v=15">
     <script type="application/json" id="initial-state">{!! json_encode($initialState ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
-    <script src="/insights.js?v=13" defer></script>
-    <script src="/app.js?v=13" defer></script>
+    <script src="/insights.js?v=15" defer></script>
+    <script src="/energy-chart.js?v=15" defer></script>
+    <script src="/activity.js?v=15" defer></script>
+    <script src="/climate.js?v=15" defer></script>
+    <script src="/app.js?v=15" defer></script>
 </head>
 <body class="dashboard-page">
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -58,7 +62,27 @@
         </div>
     </header>
     <div class="page" id="page-overview">
-        <section class="page-heading"><div><div class="greeting"><svg class="icon" aria-hidden="true"><use href="#snow"/></svg> YOUR COOLING OVERVIEW</div><h1>Comfort, with clarity<span>.</span></h1><p>Your AC sessions, energy estimates, and costs. All in one place.</p></div><button class="btn btn-primary" data-action="focus-log"><svg aria-hidden="true" class="icon"><use href="#plus"/></svg>Log a session</button></section>
+        <section class="page-heading life-heading"><div><div class="greeting"><svg class="icon" aria-hidden="true"><use href="#snow"/></svg> YOUR PERSONAL COOLING SPACE</div><h1>A little cooler. A little wiser<span>.</span></h1><p>Bring your AC habits into focus, one session at a time.</p></div><span class="journal-chip"><span></span>Home energy journal</span></section>
+        <section class="climate-board" id="climate-board" aria-labelledby="climate-heading" data-running="false" data-heat="warm">
+            <div class="climate-room">
+                <div class="room-topline"><div><span class="eyebrow">LG LA100ENT · 1 HP INVERTER</span><h2 id="climate-heading">Your cooling space</h2></div><span class="room-status" id="room-session-status">Ready to log</span></div>
+                <div class="room-illustration" aria-hidden="true"><div class="room-window"><div class="room-sun"></div><i></i><i></i></div><div class="room-light"></div><div class="room-floor"></div><div class="room-rug"></div><div class="room-chair"><span></span><i></i><i></i></div><div class="room-plant"><span></span><i></i><i></i><i></i></div>
+                    <div class="ac-scene" id="ac-preview-scene" aria-hidden="true"><div class="scene-circle"></div><div class="ac-unit"><div class="ac-grille"></div><div class="ac-panel"><span class="lg-mark">LG</span><span class="ac-display"><span id="ac-preview-temperature">26</span><span class="ac-degree">°</span></span><span class="ac-led"></span></div><div class="ac-louver"></div></div><div class="air-flow"><i></i><i></i><i></i></div></div>
+                    <div class="room-air-lines"><i></i><i></i><i></i></div>
+                </div>
+                <p class="sr-only" id="ac-preview-caption" role="status" aria-live="polite" aria-atomic="true">Selected target 26°C</p>
+                <div class="room-footer"><div><svg class="icon" aria-hidden="true"><use href="#snow"/></svg><span>Cool mode</span></div><div><svg class="icon" aria-hidden="true"><use href="#fan-icon"/></svg><span id="room-fan-label">Low fan</span></div><div><svg class="icon" aria-hidden="true"><use href="#thermometer"/></svg><span id="room-heat-label">Warm start</span></div></div>
+                <p class="room-disclaimer">A visual of your recorded settings. CoolMeter does not control the physical AC.</p>
+            </div>
+            <div class="climate-remote" id="temperature-dial-panel">
+                <div class="remote-heading"><span class="eyebrow">MAKE COMFORT COUNT</span><h2 id="dial-label">Choose your starting target</h2></div>
+                <div class="temperature-dial" id="temperature-dial"><svg class="dial-track" viewBox="0 0 240 240" aria-hidden="true"><circle class="dial-base" cx="120" cy="120" r="100"/><circle class="dial-progress" cx="120" cy="120" r="100"/></svg><div class="dial-center"><svg class="icon" aria-hidden="true"><use href="#snow"/></svg><output id="temp-output" for="session-target-slider">26<span>°C</span></output><span id="dial-caption">Session target</span></div></div>
+                <div class="dial-controls"><button type="button" id="temp-minus" aria-label="Lower target temperature">−</button><div><label class="sr-only" for="session-target-slider">Session target temperature</label><input type="range" id="session-target-slider" min="16" max="30" step="1" value="26" aria-describedby="dial-help"><div class="dial-range-labels"><span>16°C</span><span>30°C</span></div></div><button type="button" id="temp-plus" aria-label="Raise target temperature">+</button></div>
+                <input type="hidden" name="temperature" id="temperature" value="26" form="session-form">
+                <p id="dial-help" class="field-help">Slide or tap + / − to match the temperature set on your AC.</p>
+                <div class="remote-actions"><button type="button" class="btn btn-primary" id="hero-session-action" data-action="focus-log"><svg class="icon" aria-hidden="true"><use href="#plus"/></svg>Set up a session</button><button type="button" class="text-button" id="hero-temperature-action" data-action="live-temperature" hidden>Log a temperature change</button></div>
+            </div>
+        </section>
         <section class="stats" aria-label="Completed session totals this month">
             <article class="stat stat-featured"><div class="stat-top">Estimated cost this month<span class="stat-icon mint">₱</span></div><div class="stat-value" id="month-cost">₱0.00</div><div class="stat-foot"><span class="small-dot"></span><span id="month-name">This month</span> · completed sessions</div></article>
             <article class="stat"><div class="stat-top">Energy used this month<span class="stat-icon sand"><svg aria-hidden="true" class="icon"><use href="#bolt"/></svg></span></div><div class="stat-value"><span id="month-kwh">0.00</span> <span class="unit">kWh</span></div><div class="stat-foot">Estimated electricity consumption</div></article>
@@ -77,30 +101,33 @@
                         <p class="field-help">Use the next date for an overnight session. All times are Philippine time.</p>
                         <fieldset class="temperature-timeline">
                             <legend>Temperature changes <span class="optional">optional</span></legend>
-                            <p class="field-help">Use the target below for the starting temperature. Add each later change with its time.</p>
+                            <p class="field-help">Use the dial above for the starting temperature. Add each later change with its time.</p>
                             <div id="manual-temperature-changes"></div>
                             <button type="button" class="text-button" id="add-temperature-change">Add a temperature change</button>
                         </fieldset>
                         <p class="info-box" id="legacy-calculation-note" hidden></p>
                     </div>
                     <fieldset class="heat-field"><legend>How did the room feel when you started?</legend><div class="heat-options"><label><input type="radio" name="room_heat" value="comfortable"><span><span class="heat-glyph" aria-hidden="true"><svg aria-hidden="true" class="icon"><use href="#snow"/></svg></span>Comfortable<small>Already quite cool</small></span></label><label><input type="radio" name="room_heat" value="warm" checked><span><span class="heat-glyph" aria-hidden="true"><svg aria-hidden="true" class="icon"><use href="#sun"/></svg></span>A little warm<small>Needs cooling down</small></span></label><label><input type="radio" name="room_heat" value="hot"><span><span class="heat-glyph" aria-hidden="true"><svg aria-hidden="true" class="icon"><use href="#thermometer"/></svg></span>Very hot<small>Heat built up</small></span></label></div></fieldset>
-                    <div class="field-grid settings-row"><label>Target temperature<div class="temperature-control"><button type="button" id="temp-minus" aria-label="Lower target temperature">−</button><output id="temp-output">26<span>°C</span></output><button type="button" id="temp-plus" aria-label="Raise target temperature">+</button></div><input type="hidden" name="temperature" id="temperature" value="26"></label><label>Fan speed<select name="fan" id="fan"><option value="low">Low fan</option><option value="medium">Medium fan</option><option value="high">High fan</option><option value="auto">Auto fan</option></select><span class="field-help">Mode: Cool · your usual setup</span></label></div>
+                    <div class="field-grid settings-row"><div class="selected-target-note"><span>Starting temperature</span><strong id="form-target-label">26°C</strong><button type="button" class="text-button" data-action="focus-dial">Adjust on the dial <svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></button></div><label>Fan speed<select name="fan" id="fan"><option value="low">Low fan</option><option value="medium">Medium fan</option><option value="high">High fan</option><option value="auto">Auto fan</option></select><span class="field-help">Mode: Cool · your usual setup</span></label></div>
                     <label class="notes-label">Session note <span class="optional">optional</span><input name="notes" id="notes" maxlength="1000" placeholder="e.g. Warm afternoon, curtains closed"></label>
                     <div class="form-error" id="session-error" role="alert" hidden></div>
                     <div class="form-bottom"><span id="mode-hint"><svg aria-hidden="true" class="icon"><use href="#info"/></svg>Tap Start when you turn on your AC.</span><div class="button-group"><button type="button" class="btn btn-white" id="cancel-edit" hidden>Cancel edit</button><button class="btn btn-primary" id="session-submit" type="submit"><svg aria-hidden="true" class="icon"><use href="#play"/></svg>Start session</button></div></div>
                 </form>
             </section>
             <aside class="right-column">
-                <section class="card device-card"><div class="device-kicker">YOUR COOLING PROFILE</div><div class="section-heading"><h2>Your air conditioner</h2><span class="tag">1 HP INVERTER</span></div>
-                    <div class="ac-scene" id="ac-preview-scene" aria-hidden="true"><div class="scene-circle"></div><div class="ac-unit"><div class="ac-grille"></div><div class="ac-panel"><span class="lg-mark">LG</span><span class="ac-display"><span id="ac-preview-temperature">26</span><span class="ac-degree">°</span></span><span class="ac-led"></span></div><div class="ac-louver"></div></div><div class="air-flow"><i></i><i></i><i></i></div></div>
-                    <p class="ac-preview-caption" id="ac-preview-caption" role="status" aria-live="polite" aria-atomic="true">Selected target 26°C</p>
-                    <div class="device-name"><div><h3>LG LA100ENT</h3><p>Window-type inverter</p></div><svg aria-hidden="true" class="icon"><use href="#snow"/></svg></div><div class="device-specs"><div><span>Normal input</span><strong>1,030 <small>W</small></strong></div><div><span>Maximum input</span><strong>1,250 <small>W</small></strong></div></div><p class="label-verified"><svg aria-hidden="true" class="icon"><use href="#check"/></svg>Specifications from your unit’s label</p>
-                </section>
+                <section class="card cooling-note"><span class="eyebrow">A LITTLE COOLING CONTEXT</span><svg class="icon" aria-hidden="true"><use href="#leaf"/></svg><h2 id="cooling-note-text">Small details, clearer estimates.</h2><p id="cooling-note-caption">Record your temperature and Eco changes as you go.</p></section>
                 <section class="rate-card"><div class="rate-top"><span class="rate-logo"><svg aria-hidden="true" class="icon"><use href="#bolt"/></svg></span><div><h3>Davao Light</h3><p>Residential electricity rate</p></div><button class="icon-button" data-page="settings" data-focus-rate aria-label="Edit electricity rate"><svg aria-hidden="true" class="icon"><use href="#edit"/></svg></button></div><div class="rate-number" id="rate-number">₱13.48 <span>/ kWh</span></div><div class="rate-period" id="rate-period">Nov 11 – Dec 10, 2026</div><a class="rate-source" id="rate-source" href="#" target="_blank" rel="noopener">Reported rate · view source ↗</a><p id="rate-warning" class="rate-warning" hidden>Rate period has expired. Update it from your latest bill.</p><button type="button" class="btn btn-white rate-update-button" data-page="settings" data-focus-rate>Update electricity rate</button></section>
             </aside>
         </div>
         @include('cooling-insights')
-        <section class="card chart-card"><div class="section-heading"><div><h2>A week of keeping cool</h2><p>Estimated energy from completed sessions, split by day.</p></div><span class="chart-legend"><i></i>Energy used (kWh)</span></div><div id="weekly-chart" class="weekly-chart"></div></section>
+        <div class="exploration-grid">
+            <section class="card energy-explorer" id="energy-explorer" aria-labelledby="energy-heading">
+                <div class="section-heading"><div><span class="eyebrow green">YOUR WEEK, AT A GLANCE</span><h2 id="energy-heading">Explore your cooling</h2><p>Tap a day to see what your cooling cost.</p></div><div class="energy-metric-switch" aria-label="Chart metric"><button type="button" data-energy-metric="kwh" aria-pressed="true">kWh</button><button type="button" data-energy-metric="cost" aria-pressed="false">Pesos</button></div></div>
+                <div id="energy-explorer-chart" class="explorer-chart"></div><p id="energy-explorer-empty" class="field-help" hidden>Log a completed session to bring this chart to life.</p>
+                <div class="explorer-selection" aria-live="polite" aria-atomic="true"><div><span>Selected day</span><strong id="energy-selected-date"></strong></div><div><span>Estimated energy</span><strong id="energy-selected-kwh"></strong></div><div><span>Estimated cost</span><strong id="energy-selected-cost"></strong></div><div><span>Cooling time</span><strong id="energy-selected-hours"></strong></div></div>
+            </section>
+            <section class="card activity-card" aria-labelledby="activity-heading"><div class="section-heading"><div><span class="eyebrow green">THE STORY BEHIND THE NUMBERS</span><h2 id="activity-heading">Cooling activity</h2><p>Your recent sessions and recorded changes.</p></div></div><ol id="activity-list" class="activity-list"></ol><p id="activity-empty" class="field-help">Your cooling story starts with your first session.</p></section>
+        </div>
         <section class="card history-card"><div class="section-heading"><div><h2>Recent sessions</h2><p>Your comfort, with a little more context.</p></div><button class="text-button" data-page="history">View all sessions <svg aria-hidden="true" class="icon"><use href="#arrow"/></svg></button></div><div id="recent-sessions"></div></section>
         <footer><svg aria-hidden="true" class="icon"><use href="#info"/></svg>Estimates help you spot habits. Actual consumption varies with your room and compressor load.<button class="text-button" data-action="method">How we estimate ↗</button></footer>
     </div>
