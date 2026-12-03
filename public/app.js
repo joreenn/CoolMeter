@@ -85,6 +85,7 @@ function changePage(page) {
     if(!['overview','history','settings'].includes(page)) page='overview';
     document.querySelectorAll('main>.page').forEach(p=>p.hidden=p.id!=='page-'+page);
     document.querySelectorAll('nav .nav-item').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);b.setAttribute('aria-current',b.dataset.page===page?'page':'false');});
+    $('page-context').textContent={overview:'Overview',history:'Session history',settings:'Settings'}[page];
     history.replaceState(null,'','#'+page); window.scrollTo({top:0,behavior:'instant'});
     if(page==='settings') loadHousehold().catch(error=>{if($('household-members'))$('household-members').textContent=error.message;});
 }
@@ -262,7 +263,7 @@ function sessionTable(records) {
     if(!records.length) return emptyState();
     return `<div class="table-scroll"><table><thead><tr><th>Session</th><th>Duration</th><th>Settings</th><th>Energy</th><th>Est. cost</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>${records.map(s=>{
         const usedEco=ecoChanges(s).some(change=>change.enabled);
-        return `<tr><td><span class="row-main">${dateLabel(s.started_at)}</span><small>${timeLabel(s.started_at)} – ${timeLabel(s.ended_at)}${dateLabel(s.started_at)!==dateLabel(s.ended_at)?' (+day)':''}</small></td><td>${duration(s.estimate.hours)}<small>${usedEco?`${Math.round(s.estimate.eco_minutes)} min in Eco`:'Normal cooling'}</small></td><td><span class="pill ${usedEco?'':'neutral'}">${icon(usedEco?'leaf':'snow')}${temperatureLabel(s)} · ${usedEco?'Eco recorded':'Cool'}</span></td><td>${number(s.estimate.kwh)} <small style="display:inline">kWh</small></td><td class="session-cost">${money(s.estimate.cost)}</td><td><button class="icon-button" data-detail="${s.id}" aria-label="View session from ${dateLabel(s.started_at)}">${icon('arrow')}</button></td></tr>`;
+        return `<tr><td><span class="row-main">${dateLabel(s.started_at)}</span><small>${timeLabel(s.started_at)} – ${timeLabel(s.ended_at)}${dateLabel(s.started_at)!==dateLabel(s.ended_at)?' (+day)':''}</small></td><td data-label="Duration">${duration(s.estimate.hours)}<small>${usedEco?`${Math.round(s.estimate.eco_minutes)} min in Eco`:'Normal cooling'}</small></td><td data-label="Settings"><span class="pill ${usedEco?'':'neutral'}">${icon(usedEco?'leaf':'snow')}${temperatureLabel(s)} · ${usedEco?'Eco recorded':'Cool'}</span></td><td data-label="Energy">${number(s.estimate.kwh)} <small style="display:inline">kWh</small></td><td class="session-cost" data-label="Est. cost">${money(s.estimate.cost)}</td><td><button class="icon-button" data-detail="${s.id}" aria-label="View session from ${dateLabel(s.started_at)}">${icon('arrow')}</button></td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 function renderHistory() {
@@ -274,7 +275,7 @@ function renderHistory() {
 function renderChart() {
     const max=Math.max(1,...state.week.map(d=>d.kwh)); const ceiling=Math.max(1,Math.ceil(max*1.15*2)/2);
     const hasData=state.week.some(d=>d.kwh>0);
-    $('weekly-chart').innerHTML=`<div class="chart-grid">${[1,.5,0].map(f=>`<div class="grid-line"><span>${number(ceiling*f,1)}</span></div>`).join('')}</div><div class="bars">${state.week.map(d=>`<div class="bar-column" title="${dateLabel(d.date+'T12:00:00+08:00')}: ${number(d.kwh)} kWh, ${money(d.cost)}"><div class="bar" style="height:${Math.max(0,d.kwh/ceiling*100)}%">${d.kwh?`<span class="bar-value">${number(d.kwh,1)}</span>`:''}</div><span>${fmt(d.date+'T12:00:00+08:00',{weekday:'short'})}</span></div>`).join('')}</div>${hasData?'':'<div class="chart-empty">Your week is a clean slate.<small>Completed sessions will appear here.</small></div>'}`;
+    $('weekly-chart').innerHTML=`<div class="chart-grid">${[1,.5,0].map(f=>`<div class="grid-line"><span>${number(ceiling*f,1)}</span></div>`).join('')}</div><div class="bars">${state.week.map(d=>`<div class="bar-column" role="img" aria-label="${dateLabel(d.date+'T12:00:00+08:00')}: ${number(d.kwh)} kWh, ${money(d.cost)}" title="${dateLabel(d.date+'T12:00:00+08:00')}: ${number(d.kwh)} kWh, ${money(d.cost)}"><div class="bar" style="height:${Math.max(0,d.kwh/ceiling*100)}%">${d.kwh?`<span class="bar-value">${number(d.kwh,1)}</span>`:''}</div><span>${fmt(d.date+'T12:00:00+08:00',{weekday:'short'})}</span></div>`).join('')}</div>${hasData?'':'<div class="chart-empty">Your week is a clean slate.<small>Completed sessions will appear here.</small></div>'}`;
 }
 function liveEstimate(s) {
     const settings = s.assumptions;

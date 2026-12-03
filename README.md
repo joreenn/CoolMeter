@@ -25,7 +25,9 @@ CoolMeter estimates the electricity used by an **LG LA100ENT 1 HP inverter windo
 - Separate household sign-ins with owner-created, email-bound invitation links that expire after 48 hours.
 - One shared AC timer and session history, with owner-only invitation and access management.
 - Session details record who started and stopped the timer, or who logged a manual session.
-- Larger text, clearer contrast, phone layouts that fit the screen, and saved light/dark theme preferences.
+- An AC-focused blue/navy workspace, clear energy and cost summaries, readable controls, and saved light/dark theme preferences.
+- Phone layouts with bottom navigation, session cards, and forms/dialogs that fit narrow and landscape screens.
+- Matching account, invitation, offline and error screens with AC artwork and accessible labels.
 - A blue/slate dark theme and an AC illustration that follows the selected temperature, including the running session's target after reload.
 - Initial journal data included in the page, cached public assets, and connection recovery for read requests.
 - Responsive layout and a PWA manifest for supported Android browsers.
@@ -127,6 +129,7 @@ The tests use a separate in-memory SQLite database and cover calculations, multi
 | `app/Http/Controllers/` | Session, settings, and authentication endpoints |
 | `resources/views/` | Dashboard and sign-in pages |
 | `public/app.js` / `public/app.css` | Browser interactions and layout |
+| `design-system/coolmeter/MASTER.md` | Shared visual direction and responsive rules |
 | `config/cooling.php` | AC specifications and initial model/tariff defaults |
 | `database/migrations/` | Database schema |
 | `api/index.php` / `vercel.json` | Serverless adapter and deployment routing |
