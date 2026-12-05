@@ -15,10 +15,8 @@
         status.textContent = running ? 'Session running' : editId ? 'Editing session' : mode === 'manual' ? 'Logging past use' : 'Ready to log';
         status.dataset.running = String(running);
         id('dial-label').textContent = running ? 'Recorded target' : 'Starting temperature';
-        id('dial-caption').textContent = running ? 'Running session' : 'Session target';
-        id('dial-help').textContent = running
-            ? 'Changed the AC setting? Log the new temperature and its time.'
-            : 'Match the target set on your AC.';
+        id('dial-help').textContent = running ? 'Temperature changes apply from their recorded time.' : '';
+        id('dial-help').hidden = !running;
         id('temp-minus').disabled = running || value <= 16;
         id('temp-plus').disabled = running || value >= 30;
         id('hero-temperature-action').hidden = !running;

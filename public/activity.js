@@ -97,7 +97,7 @@
         return `<li class="${compact ? 'activity-event' : 'event-item'} event-${event.type}">
             <span class="${compact ? 'activity-event-dot' : 'event-icon'}" aria-hidden="true">${compact ? '' : icon(event.icon)}</span>
             <div class="event-copy"><strong class="event-type">${escape(event.title)}</strong>
-                ${!compact && event.detail ? `<p class="event-detail">${escape(event.detail)}</p>` : ''}
+                ${!compact && event.detail && !['Recorded temperature change', 'Recorded Eco setting'].includes(event.detail) ? `<p class="event-detail">${escape(event.detail)}</p>` : ''}
                 <time class="event-time" datetime="${escape(event.at)}">${escape(dayFormat.format(at))} · ${escape(timeFormat.format(at))} PHT</time>
             </div>
         </li>`;
@@ -107,7 +107,6 @@
         const events = timelineEvents(record);
         if (!events.length) return '';
         return `<section class="recorded-timeline"><h3>Session timeline</h3>
-            <p class="field-help">The settings you recorded, in order. All times are Philippine time.</p>
             <ol class="event-timeline" aria-label="Recorded session timeline">${events.map(event => eventMarkup(event)).join('')}</ol>
         </section>`;
     }
@@ -142,7 +141,7 @@
             const temperature = events.filter(event => event.type === 'temperature').at(-1)?.temperature ?? target(state.active.temperature);
             const eco = events.filter(event => event.type === 'eco').at(-1)?.enabled ?? false;
             return { text: `${temperature !== null ? `${temperature}°C` : 'Cooling'} is your last recorded target.`,
-                caption: `Eco is recorded ${eco ? 'on' : 'off'}. Log changes when you make them on your AC; the running estimate uses this session’s saved assumptions.` };
+                caption: `Eco ${eco ? 'on' : 'off'}.` };
         }
 
         const comparison = [...(state.temperature_comparison ?? [])]
@@ -151,16 +150,16 @@
         if (comparison.length) {
             const preferred = comparison[0];
             return { text: `${target(preferred.temperature)}°C is your most-used target this month.`,
-                caption: `${runtime(preferred.hours)} in completed sessions. Estimated use also reflects room conditions, Eco settings, and each session’s saved assumptions.` };
+                caption: `${runtime(preferred.hours)} in completed sessions.` };
         }
 
         const latest = [...(state.sessions ?? [])].sort((first, second) => (date(second.started_at)?.getTime() ?? 0) - (date(first.started_at)?.getTime() ?? 0))[0];
         if (latest && estimateSummary(latest)) {
             return { text: `Your last session used an estimated ${numberFormat.format(Number(latest.estimate.kwh))} kWh.`,
-                caption: `${runtime(latest.estimate.hours)} recorded · ${pesoFormat.format(Number(latest.estimate.cost))} estimated. Each new session adds to your cooling story.` };
+                caption: `${runtime(latest.estimate.hours)} recorded · ${pesoFormat.format(Number(latest.estimate.cost))} estimated.` };
         }
-        return { text: 'Your first cooling session starts the story.',
-            caption: 'Record time, temperature, and Eco changes to see your estimated energy use and cost take shape.' };
+        return { text: 'No sessions yet.',
+            caption: '' };
     }
 
     function renderActivity(state) {
@@ -183,7 +182,7 @@
         const noteText = document.getElementById('cooling-note-text');
         const noteCaption = document.getElementById('cooling-note-caption');
         if (noteText) noteText.textContent = note.text;
-        if (noteCaption) noteCaption.textContent = note.caption;
+        if (noteCaption) { noteCaption.textContent = note.caption; noteCaption.hidden = !note.caption; }
     }
 
     const api = { timelineEvents, timelineMarkup, coolingNote, runtime, renderActivity };

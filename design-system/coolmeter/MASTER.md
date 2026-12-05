@@ -30,7 +30,7 @@ Desktop navy sidebar248px (218px below1280px). Content maximum1680px. Overview h
 Preserve every estimation contract, preview token, session revision, household permission and saved session. Use estimated usage, recorded Eco and selected target wording. Keep CSRF, password-manager support, semantic native inputs and keyboard navigation. Reduced motion disables decorative transitions. No new UI library or remote font requests.
 
 ## Validation
-Check desktop, tablet,375px and320px phone in light/dark and landscape. Verify manual review/save; live temperature/Eco/stop; history/details/edit; independent rate/power saves; account/setup/invitation/offline; focus visibility, labels, hidden states and contrast. Asset cache version19.
+Check desktop, tablet,375px and320px phone in light/dark and landscape. Verify manual review/save; live temperature/Eco/stop; history/details/edit; independent rate/power saves; account/setup/invitation/offline; focus visibility, labels, hidden states and contrast. Asset cache version20.
 
 ## Compact session interactions
 The starting-temperature dial lives inside the session form, beside room and fan settings on desktop. On phones it becomes a compact row with 44px +/− buttons and a native 16–30°C range slider. The dial is the only starting-temperature field; there is no separate setup button or jump between controls. A status badge identifies live, past-use and edit states. While a live session runs, the dial shows its last recorded target; later changes use the timed-change dialog to preserve earlier intervals.
@@ -43,4 +43,7 @@ The compact merge uses the skill’s form-label and horizontal-overflow UX guida
 
 Session field legends sit above their bordered surfaces with a 14px gap. Temperature card padding keeps the dial, slider and help text clear of borders. The numeric target and °C have explicit separation. Room cards use at least 12px interior gutters, with separate icon, title and description spacing; mobile rows retain 44px controls and fluid text.
 
-On compact phone dials, the redundant inner caption is hidden to keep the numeric value clear of the ring. The visible field legend and session status still identify the target and running state.
+The redundant inner dial caption is omitted. The visible field legend and session status identify the target and running state.
+
+## Product copy
+Omit grey subtitles that repeat section headings, control labels, or visible actions. Keep actual dates, runtime/cost data, errors, permission notices, billing-period behavior, overnight/PHT guidance, password requirements, and estimation assumptions. Empty states name the missing data plainly. The idle form has no dial/footer instructions; timed-change and historical-assumption guidance appears only when relevant.

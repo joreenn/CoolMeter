@@ -130,8 +130,8 @@
         if (empty) {
             empty.hidden = days.some(day => day.kwh > 0 || day.cost > 0 || day.hours > 0);
             empty.textContent = days.length
-                ? 'Your week is ready for its first cooling session. Choose any day to explore, then log a session to bring the chart to life.'
-                : 'Complete a cooling session to start exploring your daily energy and cost.';
+                ? 'No completed sessions this week.'
+                : 'No completed sessions.';
         }
     }
 

@@ -4,7 +4,7 @@
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#f2f7fc"><meta name="robots" content="noindex,nofollow">
     <title>@yield('title') · CoolMeter</title>
-    <link rel="icon" href="/icon.svg"><script src="/theme.js?v=19"></script><link rel="stylesheet" href="/app.css?v=19">
+    <link rel="icon" href="/icon.svg"><script src="/theme.js?v=20"></script><link rel="stylesheet" href="/app.css?v=20">
 </head>
 <body class="auth-page">
 <main class="auth-card" style="max-width:480px" aria-labelledby="error-heading">

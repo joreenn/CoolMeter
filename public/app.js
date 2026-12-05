@@ -191,7 +191,7 @@ function setMode(next) {
     }
     $('session-submit').innerHTML=icon(mode==='live'?'play':'arrow')+(mode==='live'?'Start session':editId?'Review changes':'Continue');
     $('session-submit').disabled=!state || editStale || (mode==='live' && !!state.active);
-    $('mode-hint').innerHTML=icon('info')+(mode==='live'?'Tap Start when you turn on your AC.':'Next, we’ll ask about Eco mode.');
+    $('mode-hint').textContent='';$('mode-hint').hidden=true;
     errorAt('session-error');
     refreshDateBounds();
     renderACPreview();
@@ -250,7 +250,7 @@ function render() {
     $('session-submit').disabled=editStale||(mode==='live'&&!!state.active);
     refreshDateBounds();
 }
-function emptyState() { return `<div class="empty-state"><div class="empty-icon">${icon('clock')}</div><h3>Your cooling journal starts here</h3><p>Log your first session to see your energy and cost take shape.</p><button class="text-button" data-action="focus-log">Log a session ${icon('arrow')}</button></div>`; }
+function emptyState() { return `<div class="empty-state"><div class="empty-icon">${icon('clock')}</div><h3>No sessions yet</h3><button class="text-button" data-action="focus-log">Log a session ${icon('arrow')}</button></div>`; }
 function temperatureLabel(session) {
     const temperatures = [session.temperature, ...(session.temperature_changes ?? []).map(change => change.temperature)];
     const min = Math.min(...temperatures);
@@ -626,7 +626,7 @@ $('edit-session').onclick=()=>{
     for (const change of s.temperature_changes ?? []) addTemperatureRow(change);
     $('session-form').querySelector(`input[name="room_heat"][value="${s.room_heat}"]`).checked=true;
     $('fan').value=s.fan;$('notes').value=s.notes||'';renderACPreview();$('log-card').scrollIntoView({behavior:'smooth',block:'center'});
-    $('mode-hint').textContent='This session keeps its original rate and assumptions.';
+    $('mode-hint').textContent='This session keeps its original rate and assumptions.';$('mode-hint').hidden=false;
     const note=legacyTemperatureNote(s);
     $('legacy-calculation-note').textContent=note;$('legacy-calculation-note').hidden=!note;
     refreshDateBounds();

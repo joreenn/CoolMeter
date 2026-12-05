@@ -7,7 +7,7 @@
             </div>
             <button id="budget-settings" class="text-button" type="button" data-page="settings">Set budget</button>
         </div>
-        <p id="budget-empty" class="insight-note">Set a budget in pesos to track your estimated AC spending.</p>
+        <p id="budget-empty" class="insight-note">No budget set.</p>
         <div id="budget-details" hidden>
             <p id="budget-total" class="budget-status"></p>
             <progress id="budget-progress" class="budget-progress" value="0" max="1" aria-label="Estimated monthly AC spending"></progress>
@@ -22,7 +22,7 @@
                 <p data-insight-month>Completed sessions this month</p>
             </div>
         </div>
-        <p id="temperature-comparison-empty" class="insight-note">Complete a session this month to see your time and estimated cost at each temperature.</p>
+        <p id="temperature-comparison-empty" class="insight-note">No completed sessions this month.</p>
         <ul id="temperature-comparison" class="temperature-comparison" role="list" hidden></ul>
         <p id="temperature-comparison-note" class="insight-note" hidden>Sessions without recorded changes use their saved temperature. Estimated cost per hour also reflects room conditions, Eco mode, and the saved electricity rate.</p>
         <template id="temperature-comparison-template">

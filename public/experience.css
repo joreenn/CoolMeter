@@ -28,7 +28,6 @@
 .dial-center>.icon { width:17px; height:17px; color:var(--green); margin-bottom:4px; }
 .dial-center output { display:block; font-size:46px; font-weight:650; line-height:1.05; letter-spacing:-.04em; font-variant-numeric:tabular-nums; color:var(--ink); }
 .dial-center output span { font-size:18px; font-weight:450; letter-spacing:-.03em; color:var(--muted); margin-left:4px; }
-.dial-center>span { font-size:11px; color:var(--muted); margin-top:6px; }
 .target-adjustment { min-width:0; width:100%; }
 .dial-controls { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:8px; align-items:start; }
 .dial-controls>button { width:44px; height:44px; background:var(--paper); color:var(--green); font-size:24px; border:1px solid var(--line); border-radius:50%; }
@@ -47,14 +46,13 @@
 .session-settings .heat-field { margin:0; }
 .session-settings .heat-field>legend { font-size:15px; margin-bottom:14px; }
 .session-settings .heat-options { gap:8px; }
-.session-settings .heat-options label>span { min-height:112px; padding:14px 12px; font-size:14px; }
-.session-settings .heat-options small { font-size:12px; line-height:1.5; margin-top:6px; }
+.session-settings .heat-options label>span { min-height:92px; padding:14px 12px; font-size:14px; }
 .session-settings .heat-glyph { margin-bottom:10px; }
 .session-settings .settings-row { margin-top:20px; gap:16px; }
 .session-settings .settings-row select { min-height:50px; }
 .session-settings .notes-label { margin-top:0; }
-.session-settings .settings-help { font-size:12px; margin-top:9px; }
 .log-card .form-bottom { margin-top:21px; padding-top:18px; }
+.log-card .form-bottom .button-group { margin-left:auto; }
 .cooling-note { position:relative; overflow:hidden; background:var(--mint); border:1px solid var(--line); }
 .cooling-note>.icon { position:absolute; top:24px; right:24px; opacity:.5; width:28px; height:28px; }
 .cooling-note>.eyebrow { font-size:9px; display:block; margin:0 36px 15px 0; }
@@ -143,7 +141,6 @@
  .dial-center output { font-size:36px; }
  .dial-center output span { font-size:15px; }
  .dial-center>.icon { width:14px; height:14px; margin-bottom:2px; }
- .dial-center>span { display:none; }
  .target-adjustment { display:contents; }
  .target-field .dial-controls { display:grid; grid-template-columns:44px 44px; gap:0 10px; grid-column:2; grid-row:1; justify-content:center; }
  #temp-minus { grid-column:1; grid-row:1; justify-self:center; }
@@ -156,7 +153,6 @@
  .session-settings .heat-options label>span { display:flex; flex-direction:row; align-items:center; gap:10px; padding:12px 14px; min-height:56px; font-size:14px; }
  .session-settings .heat-glyph { margin:0; width:21px; flex-shrink:0; }
  .session-settings .heat-glyph .icon { width:20px; height:20px; }
- .session-settings .heat-options small { margin:0 0 0 auto; max-width:46%; font-size:12px; }
  .session-settings .settings-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .session-settings .notes-label .optional { display:inline; margin-left:6px; }
  .session-settings .notes-label input { margin-top:7px; }
