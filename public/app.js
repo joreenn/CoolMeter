@@ -12,7 +12,7 @@ const toInput = (date = new Date()) => new Date(new Date(date).getTime() + 8 * 3
 const fromInput = (value) => new Date((value.length === 16 ? value + ':00' : value) + '+08:00');
 const duration = (hours) => {const minutes=Math.round(hours*60);return `${Math.floor(minutes/60)}h ${minutes%60}m`;};
 let state, mode='live', editId=null, pending=null, selectedRecord=null, ecoContext='manual', clockOffset=0, deleteTarget=null;
-let toastTimeout, initialLoad=true, loadPromise=null, lastLoadedAt=0, household=null, temperatureDraft=false;
+let toastTimeout, initialLoad=true, loadPromise=null, lastLoadedAt=0, household=null;
 let temperatureSessionId, stopSessionId, ecoSessionId, editRevision, ecoRevision, deleteRevision;
 let editStale=false, ecoRecord=null, conflictTarget=null;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -89,9 +89,8 @@ function changePage(page) {
     history.replaceState(null,'','#'+page); window.scrollTo({top:0,behavior:'instant'});
     if(page==='settings') loadHousehold().catch(error=>{if($('household-members'))$('household-members').textContent=error.message;});
 }
-function setTemperature(value, markDraft=true) {
+function setTemperature(value) {
     value=Math.min(30,Math.max(16,Math.round(Number(value)||26)));
-    if(markDraft) temperatureDraft=true;
     $('temperature').value=value; $('temp-output').innerHTML=value+'<span>°C</span>';
     $('temp-minus').disabled=value===16; $('temp-plus').disabled=value===30;
     renderACPreview();
@@ -99,10 +98,7 @@ function setTemperature(value, markDraft=true) {
 function renderACPreview() {
     const followsRunning=mode==='live'&&!editId&&state?.active;
     const value=Number(followsRunning?currentTarget(state.active):$('temperature').value);
-    if(followsRunning&&Number($('temperature').value)!==value) {setTemperature(value,false);return;}
-    $('ac-preview-temperature').textContent=value;
-    $('ac-preview-caption').textContent=`${followsRunning?'Running session target':'Selected target'} ${value}°C`;
-    $('ac-preview-scene').dataset.running=String(!!state?.active);
+    if(followsRunning&&Number($('temperature').value)!==value) {setTemperature(value);return;}
     window.renderCoolingStage?.({state,mode,editId,value});
 }
 function currentTarget(session) {
@@ -154,7 +150,7 @@ function copyLastSettings() {
     $('session-form').querySelectorAll('[name="room_heat"]').forEach(option => {
         option.checked = option.value === previous.room_heat;
     });
-    setTemperature(currentTarget(previous), false);
+    setTemperature(currentTarget(previous));
 }
 
 function addTemperatureRow(change = null) {
@@ -201,17 +197,17 @@ function setMode(next) {
     renderACPreview();
 }
 function resetForm() {
-    editId=null; editRevision=null; editStale=false; conflictTarget=null; pending=null; temperatureDraft=false; $('session-form').reset();
+    editId=null; editRevision=null; editStale=false; conflictTarget=null; pending=null; $('session-form').reset();
     $('edit-conflict').hidden=true;$('legacy-calculation-note').hidden=true;
     document.querySelectorAll('[data-review-latest]').forEach(control=>control.hidden=true);
     $('review-estimate').hidden=true;
     $('manual-temperature-changes').replaceChildren();
-    setTemperature(state?.active ? currentTarget(state.active) : 26, false);
+    setTemperature(state?.active ? currentTarget(state.active) : 26);
     copyLastSettings();
-    if (state?.active) setTemperature(currentTarget(state.active), false);
+    if (state?.active) setTemperature(currentTarget(state.active));
     $('started-at').value=toInput(new Date(now().getTime()-3600000)); $('ended-at').value=toInput(now());
     $('started-at').max=toInput(now()); $('ended-at').max=toInput(now());
-    $('log-heading').textContent='Log a cooling session'; $('cancel-edit').hidden=true; $('mode-live').disabled=false; $('mode-manual').disabled=false;
+    $('log-heading').textContent='Cooling session'; $('cancel-edit').hidden=true; $('mode-live').disabled=false; $('mode-manual').disabled=false;
     setMode('live');
 }
 function applyState(data, fillSettings=false) {
@@ -539,7 +535,6 @@ document.addEventListener('click', event=>{
     const detail=event.target.closest('[data-detail]');if(detail&&state){openDetail(state.sessions.find(s=>s.id===Number(detail.dataset.detail)));return;}
     const action=event.target.closest('[data-action]')?.dataset.action;
     if(action==='method') showDialog('method-dialog');
-    if(action==='focus-dial') {$('temperature-dial-panel').scrollIntoView({behavior:'smooth',block:'center'});$('session-target-slider').focus({preventScroll:true});}
     if(action==='focus-log'){changePage('overview');$('log-card').scrollIntoView({behavior:'smooth',block:'center'});$('mode-'+mode).focus({preventScroll:true});}
     if(action==='live-eco') openEco('live');
     if(action==='live-temperature') openTemperatureDialog();
@@ -574,7 +569,6 @@ $('temperature-form').onsubmit = event => {
             temperature: Number($('live-target-temperature').value),
             at: $('temperature-time-choice').value === 'earlier' ? $('temperature-time').value : null,
         });
-        if (mode === 'live') temperatureDraft = false;
         $('temperature-dialog').close();
         await refreshAfterWrite();
         toast('Temperature change saved.');
@@ -584,7 +578,7 @@ $('session-form').onsubmit=event=>{
     event.preventDefault(); if(!state) return;
     const data=Object.fromEntries(new FormData(event.currentTarget));
     data.temperature=Number(data.temperature);
-    if(mode==='live') busy($('session-submit'),async()=>{await api('sessions/start','POST',data);temperatureDraft=false;await refreshAfterWrite();toast('Session started. Enjoy the cool.');$('active-session').scrollIntoView({behavior:'smooth',block:'center'});},'session-error');
+    if(mode==='live') busy($('session-submit'),async()=>{await api('sessions/start','POST',data);await refreshAfterWrite();toast('Session started. Enjoy the cool.');$('active-session').scrollIntoView({behavior:'smooth',block:'center'});},'session-error');
     else {
         try {
             data.temperature_changes = readTemperatureRows();

@@ -3,7 +3,7 @@
 A home AC energy and cost journal for PC and Android browsers. Laravel 12, Blade and vanilla JavaScript.
 
 ## Direction
-A cooling workspace with clear estimated cost, kWh, runtime, a recognizable window AC and selected target. Solid surfaces, outline icons, visible labels, clear focus rings and spacious forms. The interface must not imply a physical AC connection or measured consumption.
+A cooling workspace with clear estimated cost, kWh, runtime, a compact temperature dial and selected target. Solid surfaces, outline icons, visible labels, clear focus rings and spacious forms. The interface must not imply a physical AC connection or measured consumption.
 
 UI UX Pro Max was queried for home energy cooling dashboard, minimal flat dashboard, analytics dashboard colors, keyboard focus modal and Laravel forms. The operations pattern, minimal dashboard style and blue analytics palette fit this product. Glass blur and marketing conversion sections were omitted to respect the user’s legibility and loading concerns. Laravel 13/Inertia-specific results do not apply to this Laravel 12/Blade application.
 
@@ -24,17 +24,19 @@ Native system typography (Segoe UI / Roboto) avoids remote font dependencies. Bo
 Input borders use #7892ac in light mode and #7591ad in dark mode for visible control boundaries.
 
 ## Layout
-Desktop navy sidebar248px (218px below1280px). Content maximum1680px. Overview opens with a full-width illustrated room and interactive target dial, followed by monthly totals, a running session, entry form and contextual cooling note/rate panel, insights, an interactive energy explorer, chronological activity, and recent history. Mobile at800px switches to brand header and three bottom navigation tabs with safe-area clearance. At580px forms stack and session tables become cards. Dialogs stay inside the viewport and scroll internally.
+Desktop navy sidebar248px (218px below1280px). Content maximum1680px. Overview has monthly totals, a running session, one merged session card containing the target dial and entry fields, a contextual cooling note/rate panel, insights, an interactive energy explorer, chronological activity, and recent history. The dashboard room illustration and separate target hero are removed to reduce scrolling. Mobile at800px switches to brand header and three bottom navigation tabs with safe-area clearance. At580px forms stack and session tables become cards. Dialogs stay inside the viewport and scroll internally.
 
 ## Behavior
-Preserve every estimation contract, preview token, session revision, household permission and saved session. Use estimated usage, recorded Eco and selected target wording. Keep CSRF, password-manager support, semantic native inputs and keyboard navigation. Reduced motion disables decorative airflow. No new UI library or remote font requests.
+Preserve every estimation contract, preview token, session revision, household permission and saved session. Use estimated usage, recorded Eco and selected target wording. Keep CSRF, password-manager support, semantic native inputs and keyboard navigation. Reduced motion disables decorative transitions. No new UI library or remote font requests.
 
 ## Validation
-Check desktop, tablet,375px and320px phone in light/dark and landscape. Verify manual review/save; live temperature/Eco/stop; history/details/edit; independent rate/power saves; account/setup/invitation/offline; focus visibility, labels, hidden states and contrast. Asset cache version15.
+Check desktop, tablet,375px and320px phone in light/dark and landscape. Verify manual review/save; live temperature/Eco/stop; history/details/edit; independent rate/power saves; account/setup/invitation/offline; focus visibility, labels, hidden states and contrast. Asset cache version17.
 
-## Cooling space interactions
-The illustrated window AC follows the session target. The room scene reflects the recorded starting warmth and fan label. A native 16–30°C range slider and 44px target buttons update the form and illustration together. While a live session runs, the dial shows its last recorded target; later changes use the existing timed-change dialog to preserve earlier intervals. The illustration explicitly does not control a physical AC.
+## Compact session interactions
+The starting-temperature dial lives inside the session form, beside room and fan settings on desktop. On phones it becomes a compact row with 44px +/− buttons and a native 16–30°C range slider. The dial is the only starting-temperature field; there is no separate setup button or jump between controls. A status badge identifies live, past-use and edit states. While a live session runs, the dial shows its last recorded target; later changes use the timed-change dialog to preserve earlier intervals.
 
 The seven-day explorer switches between saved estimated kWh and pesos and selects a day with native buttons or arrow/Home/End keys. Selection persists across refreshes. Its numerical summary accompanies the visual chart. Activity shows real start, temperature, Eco and end events in Philippine time; details show the full chronological timeline and retain interval energy breakdowns. Contextual notes come from saved data, with honest empty states.
 
-Airflow animates only during a running session. Dial transitions and airflow respect reduced motion. The room, dial, explorer and activity use local CSS/JavaScript without external assets or new dependencies. Check live-target updates, manual form ownership, edits, keyboard chart selection and 320px through desktop layouts.
+Dial transitions respect reduced motion. The dial, explorer and activity use local CSS/JavaScript without external assets or new dependencies. Check live-target updates, manual form ownership, edits, keyboard chart selection and 320px through desktop layouts.
+
+The compact merge uses the skill’s form-label and horizontal-overflow UX guidance. Existing API validation keeps drafts and inline errors; Laravel 13/Livewire-specific examples are not applied to this Laravel 12/Blade application. Both themes use the existing semantic tokens, including control-line for visible input boundaries.

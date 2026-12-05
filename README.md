@@ -25,12 +25,12 @@ CoolMeter estimates the electricity used by an **LG LA100ENT 1 HP inverter windo
 - Separate household sign-ins with owner-created, email-bound invitation links that expire after 48 hours.
 - One shared AC timer and session history, with owner-only invitation and access management.
 - Session details record who started and stopped the timer, or who logged a manual session.
-- An illustrated cooling room and large interactive temperature dial, synchronized with the session form and recorded live target.
+- A compact session card combining the interactive temperature dial, room conditions, fan and notes, with one Start/Continue action.
 - A chronological session timeline of temperature and Eco changes, recent cooling activity, and contextual notes from saved sessions.
-- An AC-focused blue/navy workspace, readable controls, saved light/dark themes, and subtle airflow that respects reduced-motion preferences.
+- An AC-focused blue/navy workspace, readable controls, saved light/dark themes, and dial transitions that respect reduced-motion preferences.
 - Phone layouts with bottom navigation, session cards, and forms/dialogs that fit narrow and landscape screens.
 - Matching account, invitation, offline and error screens with AC artwork and accessible labels.
-- A blue/slate dark theme and an AC illustration that follows the selected temperature, including the running session's target after reload.
+- A blue/slate dark theme and a dial that follows the running session's recorded target after reload.
 - Initial journal data included in the page, cached public assets, and connection recovery for read requests.
 - Responsive layout and a PWA manifest for supported Android browsers.
 

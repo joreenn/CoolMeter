@@ -4,8 +4,8 @@
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#f0f6fb"><meta name="referrer" content="no-referrer">
     <title>{{ $setup ? 'Set up your journal' : 'Sign in' }} · CoolMeter</title>
-    <script src="/theme.js?v=15"></script>
-    <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app.css?v=15">
+    <script src="/theme.js?v=17"></script>
+    <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app.css?v=17">
     @include('partials.password-field-styles')
 </head>
 <body class="auth-page">
