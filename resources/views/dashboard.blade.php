@@ -6,15 +6,15 @@
     <meta name="theme-color" content="#f2f7fc"><meta name="description" content="Your personal LG air conditioner energy and cost journal.">
     <title>CoolMeter · AC energy &amp; cost</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
-    <script src="/theme.js?v=17"></script>
-    <link rel="stylesheet" href="/app.css?v=17">
-    <link rel="stylesheet" href="/experience.css?v=17">
+    <script src="/theme.js?v=19"></script>
+    <link rel="stylesheet" href="/app.css?v=19">
+    <link rel="stylesheet" href="/experience.css?v=19">
     <script type="application/json" id="initial-state">{!! json_encode($initialState ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
-    <script src="/insights.js?v=17" defer></script>
-    <script src="/energy-chart.js?v=17" defer></script>
-    <script src="/activity.js?v=17" defer></script>
-    <script src="/climate.js?v=17" defer></script>
-    <script src="/app.js?v=17" defer></script>
+    <script src="/insights.js?v=19" defer></script>
+    <script src="/energy-chart.js?v=19" defer></script>
+    <script src="/activity.js?v=19" defer></script>
+    <script src="/climate.js?v=19" defer></script>
+    <script src="/app.js?v=19" defer></script>
 </head>
 <body class="dashboard-page">
 <a class="skip-link" href="#main-content">Skip to content</a>

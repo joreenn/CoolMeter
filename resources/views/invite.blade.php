@@ -4,7 +4,7 @@
     <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#f0f6fb"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
     <title>Join your shared AC · CoolMeter</title>
-    <link rel="icon" href="/icon.svg"><script src="/theme.js?v=17"></script><link rel="stylesheet" href="/app.css?v=17">
+    <link rel="icon" href="/icon.svg"><script src="/theme.js?v=19"></script><link rel="stylesheet" href="/app.css?v=19">
     @include('partials.password-field-styles')
 </head>
 <body class="auth-page">

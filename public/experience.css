@@ -16,19 +16,19 @@
 .log-card .section-intro { margin-bottom:18px; }
 .log-card .segmented { margin-bottom:16px; }
 #use-last-settings { margin-bottom:13px; min-height:44px; padding-block:6px; }
-.session-controls-layout { display:grid; grid-template-columns:minmax(180px,.75fr) minmax(0,1.6fr); gap:22px; align-items:start; }
-.target-field { min-width:0; border:1px solid var(--line); border-radius:18px; background:var(--surface); margin:0; padding:12px 15px 15px; }
-.target-field>legend { padding:0 6px; margin-inline:auto; font-size:15px; font-weight:650; color:var(--ink); }
-.target-content { display:flex; flex-direction:column; align-items:center; gap:8px; }
-.temperature-dial { position:relative; width:154px; height:154px; margin:0; flex-shrink:0; --dial-progress:.714; }
+.session-controls-layout { display:grid; grid-template-columns:minmax(180px,.75fr) minmax(0,1.6fr); gap:24px; align-items:start; }
+.target-field { min-width:0; border:0; background:transparent; margin:0; padding:0; }
+.target-field>legend { padding:0; margin:0 0 14px; font-size:15px; font-weight:650; color:var(--ink); }
+.target-content { display:flex; flex-direction:column; align-items:center; gap:16px; padding:18px 16px 16px; border:1px solid var(--line); border-radius:18px; background:var(--surface); }
+.temperature-dial { position:relative; width:min(154px,100%); height:auto; aspect-ratio:1; margin:0; flex-shrink:0; --dial-progress:.714; }
 .dial-track { position:absolute; inset:0; width:100%; height:100%; overflow:visible; fill:none; stroke-width:9; }
 .dial-base { stroke:var(--line); }
 .dial-progress { stroke:var(--green); stroke-linecap:round; stroke-dasharray:628.32; stroke-dashoffset:calc(628.32 * (1 - var(--dial-progress))); transform:rotate(-90deg); transform-origin:120px 120px; transition:stroke-dashoffset .25s ease; }
 .dial-center { position:absolute; inset:17px; border:1px solid var(--line); background:var(--paper); border-radius:50%; display:flex; flex-direction:column; justify-content:center; align-items:center; }
 .dial-center>.icon { width:17px; height:17px; color:var(--green); margin-bottom:4px; }
-.dial-center output { display:block; font-size:46px; font-weight:650; line-height:1.05; letter-spacing:-.065em; font-variant-numeric:tabular-nums; color:var(--ink); }
-.dial-center output span { font-size:18px; font-weight:450; letter-spacing:-.03em; color:var(--muted); margin-left:1px; }
-.dial-center>span { font-size:11px; color:var(--muted); margin-top:3px; }
+.dial-center output { display:block; font-size:46px; font-weight:650; line-height:1.05; letter-spacing:-.04em; font-variant-numeric:tabular-nums; color:var(--ink); }
+.dial-center output span { font-size:18px; font-weight:450; letter-spacing:-.03em; color:var(--muted); margin-left:4px; }
+.dial-center>span { font-size:11px; color:var(--muted); margin-top:6px; }
 .target-adjustment { min-width:0; width:100%; }
 .dial-controls { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:8px; align-items:start; }
 .dial-controls>button { width:44px; height:44px; background:var(--paper); color:var(--green); font-size:24px; border:1px solid var(--line); border-radius:50%; }
@@ -42,15 +42,15 @@
 .dial-range-labels { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin-top:-1px; }
 #dial-help { text-align:center; font-size:12px; line-height:1.55; margin:10px 0 0; }
 #hero-temperature-action { display:flex; justify-content:center; width:100%; min-height:44px; margin-top:4px; padding-inline:0; font-size:13px; }
-.target-field[data-running=true] { border-color:var(--control-line); }
+.target-field[data-running=true] .target-content { border-color:var(--control-line); }
 .session-settings { min-width:0; }
 .session-settings .heat-field { margin:0; }
-.session-settings .heat-field>legend { font-size:15px; margin-bottom:12px; }
+.session-settings .heat-field>legend { font-size:15px; margin-bottom:14px; }
 .session-settings .heat-options { gap:8px; }
-.session-settings .heat-options label>span { min-height:101px; padding:12px 10px; font-size:14px; }
-.session-settings .heat-options small { font-size:12px; line-height:1.5; }
-.session-settings .heat-glyph { margin-bottom:8px; }
-.session-settings .settings-row { margin-top:18px; gap:14px; }
+.session-settings .heat-options label>span { min-height:112px; padding:14px 12px; font-size:14px; }
+.session-settings .heat-options small { font-size:12px; line-height:1.5; margin-top:6px; }
+.session-settings .heat-glyph { margin-bottom:10px; }
+.session-settings .settings-row { margin-top:20px; gap:16px; }
 .session-settings .settings-row select { min-height:50px; }
 .session-settings .notes-label { margin-top:0; }
 .session-settings .settings-help { font-size:12px; margin-top:9px; }
@@ -135,15 +135,15 @@
 }
 @media(max-width:700px) {
  .session-controls-layout { grid-template-columns:minmax(0,1fr); gap:20px; }
- .target-field { padding:8px 14px 13px; }
+ .target-field { padding:0; }
  .target-field>legend { margin-inline:0; }
- .target-content { display:grid; grid-template-columns:110px minmax(0,1fr); gap:0 12px; align-items:center; }
+ .target-content { display:grid; grid-template-columns:110px minmax(0,1fr); gap:12px; align-items:center; padding:16px 14px; }
  .temperature-dial { width:110px; height:110px; grid-column:1; grid-row:1; justify-self:center; margin:0; }
  .dial-center { inset:13px; }
  .dial-center output { font-size:36px; }
  .dial-center output span { font-size:15px; }
  .dial-center>.icon { width:14px; height:14px; margin-bottom:2px; }
- .dial-center>span { font-size:10px; margin-top:1px; }
+ .dial-center>span { display:none; }
  .target-adjustment { display:contents; }
  .target-field .dial-controls { display:grid; grid-template-columns:44px 44px; gap:0 10px; grid-column:2; grid-row:1; justify-content:center; }
  #temp-minus { grid-column:1; grid-row:1; justify-self:center; }
@@ -153,12 +153,12 @@
  #dial-help { grid-column:1/-1; text-align:left; font-size:12px; margin-top:8px; }
  #hero-temperature-action { grid-column:1/-1; justify-content:flex-start; }
  .session-settings .heat-options { grid-template-columns:minmax(0,1fr); gap:8px; }
- .session-settings .heat-options label>span { display:flex; flex-direction:row; align-items:center; gap:8px; padding:10px 12px; min-height:52px; font-size:14px; }
+ .session-settings .heat-options label>span { display:flex; flex-direction:row; align-items:center; gap:10px; padding:12px 14px; min-height:56px; font-size:14px; }
  .session-settings .heat-glyph { margin:0; width:21px; flex-shrink:0; }
  .session-settings .heat-glyph .icon { width:20px; height:20px; }
  .session-settings .heat-options small { margin:0 0 0 auto; max-width:46%; font-size:12px; }
  .session-settings .settings-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
- .session-settings .notes-label .optional { display:inline; margin-left:3px; }
+ .session-settings .notes-label .optional { display:inline; margin-left:6px; }
  .session-settings .notes-label input { margin-top:7px; }
  .session-settings .settings-row>label:first-child { align-self:end; }
  .log-card .section-heading { flex-wrap:wrap; gap:10px; align-items:center; }
@@ -177,8 +177,8 @@
  .activity-list { grid-template-columns:minmax(0,1fr); max-height:550px; gap:22px; }.activity-topline strong { font-size:15px; }.activity-meta { font-size:12px; }.activity-summary { font-size:13px; }.activity-event .event-type { font-size:12px; }.activity-event .event-time { font-size:11px; }.activity-view { font-size:12px; min-height:44px; }.event-type { font-size:14px; }.event-time { font-size:11px; }
 }
 @media(max-width:350px) {
- .target-content { grid-template-columns:100px minmax(0,1fr); gap:0 6px; }
- .target-field { padding-inline:10px; }
+ .target-content { grid-template-columns:100px minmax(0,1fr); gap:12px 8px; padding:14px 10px; }
+ .target-field { padding:0; }
  .temperature-dial { width:100px; height:100px; }
  .session-settings .settings-row { grid-template-columns:minmax(0,1fr); gap:12px; }
  .session-settings .notes-label .optional { display:inline; }

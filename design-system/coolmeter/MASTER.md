@@ -30,7 +30,7 @@ Desktop navy sidebar248px (218px below1280px). Content maximum1680px. Overview h
 Preserve every estimation contract, preview token, session revision, household permission and saved session. Use estimated usage, recorded Eco and selected target wording. Keep CSRF, password-manager support, semantic native inputs and keyboard navigation. Reduced motion disables decorative transitions. No new UI library or remote font requests.
 
 ## Validation
-Check desktop, tablet,375px and320px phone in light/dark and landscape. Verify manual review/save; live temperature/Eco/stop; history/details/edit; independent rate/power saves; account/setup/invitation/offline; focus visibility, labels, hidden states and contrast. Asset cache version17.
+Check desktop, tablet,375px and320px phone in light/dark and landscape. Verify manual review/save; live temperature/Eco/stop; history/details/edit; independent rate/power saves; account/setup/invitation/offline; focus visibility, labels, hidden states and contrast. Asset cache version19.
 
 ## Compact session interactions
 The starting-temperature dial lives inside the session form, beside room and fan settings on desktop. On phones it becomes a compact row with 44px +/− buttons and a native 16–30°C range slider. The dial is the only starting-temperature field; there is no separate setup button or jump between controls. A status badge identifies live, past-use and edit states. While a live session runs, the dial shows its last recorded target; later changes use the timed-change dialog to preserve earlier intervals.
@@ -40,3 +40,7 @@ The seven-day explorer switches between saved estimated kWh and pesos and select
 Dial transitions respect reduced motion. The dial, explorer and activity use local CSS/JavaScript without external assets or new dependencies. Check live-target updates, manual form ownership, edits, keyboard chart selection and 320px through desktop layouts.
 
 The compact merge uses the skill’s form-label and horizontal-overflow UX guidance. Existing API validation keeps drafts and inline errors; Laravel 13/Livewire-specific examples are not applied to this Laravel 12/Blade application. Both themes use the existing semantic tokens, including control-line for visible input boundaries.
+
+Session field legends sit above their bordered surfaces with a 14px gap. Temperature card padding keeps the dial, slider and help text clear of borders. The numeric target and °C have explicit separation. Room cards use at least 12px interior gutters, with separate icon, title and description spacing; mobile rows retain 44px controls and fluid text.
+
+On compact phone dials, the redundant inner caption is hidden to keep the numeric value clear of the ring. The visible field legend and session status still identify the target and running state.
