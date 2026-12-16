@@ -68,7 +68,7 @@ class CoolingTest extends TestCase {
         $id=$this->createWithPreview($this->entry())->json('id');
         $old=CoolingSession::find($id)->estimate;
         $settings=CoolingSetting::current();$settings['rate']=20;$settings['normal_watts']=900;
-        $this->putJson('/api/settings',$settings)->assertOk();
+        $this->putCoolingSettings($settings)->assertOk();
         $this->assertEquals(13.33,CoolingSession::find($id)->estimate['rate']);
         $this->postJson('/api/estimate',$this->entry()+['session_id'=>$id,'revision'=>CoolingSession::findOrFail($id)->revision])->assertOk()->assertJsonPath('rate',13.33);
         $this->updateWithPreview($id,$this->entry(['notes'=>'Edited']))->assertOk();
@@ -100,7 +100,7 @@ class CoolingTest extends TestCase {
         $this->assertEquals(0,$this->getJson('/api/state')->json('month.kwh'));
     }
     public function test_settings_validation_keeps_bad_power_and_rates_out(): void {
-        $this->putJson('/api/settings',array_replace(config('cooling'),['normal_watts'=>1300,'rate'=>-1]))->assertUnprocessable();
+        $this->putCoolingSettings(array_replace(config('cooling'),['normal_watts'=>1300,'rate'=>-1]))->assertUnprocessable();
     }
     public function test_dashboard_bootstraps_saved_history_without_executable_note_markup(): void {
         $note = '</script><script>alert("note")</script>';

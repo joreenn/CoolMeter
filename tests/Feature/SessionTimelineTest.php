@@ -60,7 +60,7 @@ class SessionTimelineTest extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 11, 14)->setTime(18, 0));
         $settings = array_replace(CoolingSetting::current(), ['monthly_budget' => 700]);
-        $this->putJson('/api/settings', $settings)->assertOk()->assertJsonPath('monthly_budget', 700);
+        $this->putCoolingSettings($settings)->assertOk()->assertJsonPath('monthly_budget', 700);
         $data = $this->details() + [
             'started_at' => '2026-10-31T23:00',
             'ended_at' => '2026-11-01T01:00',

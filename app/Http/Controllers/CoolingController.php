@@ -333,13 +333,13 @@ class CoolingController extends Controller {
             return response()->noContent();
         });
     }
-    private function rateRules(bool $required = true): array
+    private function rateRules(): array
     {
-        $presence = $required ? 'required' : 'sometimes';
         return [
             'rate' => [
                 'bail',
-                $presence,
+                'sometimes',
+                'required',
                 static function (string $attribute, mixed $value, Closure $fail): void {
                     if (is_string($value) && strlen($value) > 16) {
                         $fail('The electricity rate must be 16 characters or fewer.');
@@ -350,46 +350,96 @@ class CoolingController extends Controller {
                 'min:0.01',
                 'max:100',
             ],
-            'rate_from' => [$presence, 'date_format:Y-m-d'],
-            'rate_until' => [$presence, 'date_format:Y-m-d', 'after_or_equal:rate_from'],
+            'rate_from' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'rate_until' => ['sometimes', 'required', 'date_format:Y-m-d'],
         ];
     }
-    private function manualRateSource(): array
+
+    public function rate(Request $request)
     {
-        return ['rate_source' => 'Your manually entered Davao Light rate',
-            'rate_source_url' => 'https://www.davaolight.com/customer-services/faqs-rates',
-            'rate_status' => 'manual'];
+        return $this->saveSettings($request, $this->rateRules());
     }
-    public function rate(Request $r) {
-        return $this->journalWrite(function () use ($r) {
-            $data = $r->validate($this->rateRules());
-            $data['rate'] = (float) $data['rate'];
-            CoolingSetting::updateOrCreate(['id' => 1], ['values' => array_replace(
-                CoolingSetting::current(), $data, $this->manualRateSource()
-            )]);
-            return response()->json(CoolingSetting::current());
-        });
-    }
-    public function settings(Request $r) {
-        return $this->journalWrite(function () use ($r) {
-        $data = $r->validate($this->rateRules($r->hasAny(['rate', 'rate_from', 'rate_until'])) + [
-            'normal_watts' => ['required', 'integer', 'between:50,1250'],
-            'eco_watts' => ['required', 'integer', 'between:50,1250'],
-            'cooldown_minutes' => ['required', 'integer', 'between:0,120'],
-            'uncertainty_percent' => ['required', 'integer', 'between:10,80'],
+
+    public function settings(Request $request)
+    {
+        return $this->saveSettings($request, $this->rateRules() + [
+            'normal_watts' => ['sometimes', 'required', 'integer', 'between:50,1250'],
+            'eco_watts' => ['sometimes', 'required', 'integer', 'between:50,1250'],
+            'cooldown_minutes' => ['sometimes', 'required', 'integer', 'between:0,120'],
+            'uncertainty_percent' => ['sometimes', 'required', 'integer', 'between:10,80'],
             'temperature_percent_per_degree' => ['sometimes', 'required', 'numeric', 'between:0,10'],
-            'monthly_budget' => ['sometimes', 'nullable', 'numeric', 'between:0,1000000']]);
-        if (array_key_exists('monthly_budget', $data)) {
-            $data['monthly_budget'] = round((float) $data['monthly_budget'], 2);
+            'monthly_budget' => ['sometimes', 'nullable', 'numeric', 'between:0,1000000'],
+        ]);
+    }
+
+    private function saveSettings(Request $request, array $rules)
+    {
+        $submitted = $request->validate($rules);
+        if ($submitted === []) {
+            throw ValidationException::withMessages(['settings' => 'Change at least one setting before saving.']);
         }
-        $old = CoolingSetting::current();
-        if (array_key_exists('rate', $data) && ((float) $data['rate'] !== (float) $old['rate'] || $data['rate_from'] !== $old['rate_from'] || $data['rate_until'] !== $old['rate_until'])) {
-            $data += $this->manualRateSource();
-        }
-        CoolingSetting::updateOrCreate(['id' => 1], ['values' => array_replace($old, $data)]);
-        return response()->json(CoolingSetting::current());
+
+        $original = $request->input('original');
+        abort_unless(is_array($original) && array_diff_key($submitted, $original) === [], 409,
+            'Reload CoolMeter before saving these settings.');
+        $original = validator(array_intersect_key($original, $submitted), $rules)->validate();
+
+        return $this->journalWrite(function () use ($submitted, $original) {
+            $current = CoolingSetting::current();
+            $changes = [];
+            $conflicts = [];
+            foreach ($submitted as $field => $value) {
+                $desired = $this->settingValue($field, $value);
+                $seen = $this->settingValue($field, $original[$field]);
+                $saved = $this->settingValue($field, $current[$field]);
+                if ($desired === $seen || $desired === $saved) {
+                    continue;
+                }
+                if ($seen !== $saved) {
+                    $conflicts[$field] = $saved;
+                } else {
+                    $changes[$field] = $desired;
+                }
+            }
+
+            if ($conflicts !== []) {
+                return response()->json([
+                    'message' => 'Someone else changed these settings. Review the saved values before saving again.',
+                    'conflicts' => $conflicts,
+                ], 409);
+            }
+            if ($changes === []) {
+                return response()->json($current);
+            }
+
+            $next = array_replace($current, $changes);
+            if (array_intersect_key($changes, $this->rateRules()) !== []) {
+                validator($next, [
+                    'rate_until' => ['date_format:Y-m-d', 'after_or_equal:rate_from'],
+                ])->validate();
+                $next = array_replace($next, [
+                    'rate_source' => 'Your manually entered Davao Light rate',
+                    'rate_source_url' => 'https://www.davaolight.com/customer-services/faqs-rates',
+                    'rate_status' => 'manual',
+                ]);
+            }
+
+            CoolingSetting::updateOrCreate(['id' => 1], ['values' => $next]);
+
+            return response()->json($next);
         });
     }
+
+    private function settingValue(string $field, mixed $value): int|float|string
+    {
+        return match ($field) {
+            'rate_from', 'rate_until' => (string) $value,
+            'monthly_budget' => round((float) $value, 2),
+            'rate', 'temperature_percent_per_degree' => (float) $value,
+            default => (int) $value,
+        };
+    }
+
     public function export() {
         return response()->streamDownload(function () {
             $out = fopen('php://output', 'w'); fwrite($out, "\xEF\xBB\xBF");

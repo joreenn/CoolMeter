@@ -61,7 +61,7 @@ class SessionSafetyTest extends TestCase
         $quote = $this->review($data);
         $this->assertEqualsWithDelta(10.5307, $quote['cost'], 0.0001);
 
-        $this->actingAs($this->brother)->putJson('/api/settings', array_replace(CoolingSetting::current(), [
+        $this->actingAs($this->brother)->putCoolingSettings(array_replace(CoolingSetting::current(), [
             'rate' => 20,
             'normal_watts' => 900,
             'eco_watts' => 400,
@@ -202,7 +202,7 @@ class SessionSafetyTest extends TestCase
     public function test_live_eco_on_off_on_and_corrections_preserve_the_timeline(): void
     {
         $this->travelTo(now()->setTime(12, 0));
-        $this->putJson('/api/settings', array_replace(CoolingSetting::current(), [
+        $this->putCoolingSettings(array_replace(CoolingSetting::current(), [
             'normal_watts' => 670, 'eco_watts' => 500, 'cooldown_minutes' => 0,
             'temperature_percent_per_degree' => 0,
         ]))->assertOk();

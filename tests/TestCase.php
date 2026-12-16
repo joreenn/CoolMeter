@@ -3,11 +3,19 @@
 namespace Tests;
 
 use App\Models\CoolingSession;
+use App\Models\CoolingSetting;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function putCoolingSettings(array $changes, ?array $original = null, string $path = '/api/settings'): TestResponse
+    {
+        return $this->putJson($path, $changes + [
+            'original' => array_intersect_key($original ?? CoolingSetting::current(), $changes),
+        ]);
+    }
+
     protected function createWithPreview(array $data): TestResponse
     {
         $preview = $this->postJson('/api/estimate', $data);

@@ -38,7 +38,9 @@ async function api(path, method='GET', body) {
         if(response.status===401){window.location.assign('/login');throw new Error('Please sign in to your journal.');}
         if(response.status===419) throw new Error('Your page session expired. Reload the app before saving.');
         const error=new Error(data.errors ? Object.values(data.errors).flat().join(' ') : data.message || 'Something went wrong. Please try again.');
-        error.status=response.status;throw error;
+        error.status=response.status;
+        error.conflicts=data.conflicts;
+        throw error;
     }
     return data;
 }
@@ -210,24 +212,24 @@ function resetForm() {
     $('log-heading').textContent='Cooling session'; $('cancel-edit').hidden=true; $('mode-live').disabled=false; $('mode-manual').disabled=false;
     setMode('live');
 }
-function applyState(data, fillSettings=false) {
+function applyState(data) {
     state=data; clockOffset=new Date(data.server_now).getTime()-Date.now(); lastLoadedAt=Date.now();
-    render(); if(fillSettings||initialLoad) populateSettings();
+    render(); populateSettings();
     if(initialLoad) { resetForm(); initialLoad=false; }
     $('load-error').hidden=true;
 }
-async function load(fillSettings=false) {
-    if(loadPromise) {await loadPromise; if(fillSettings)populateSettings();return;}
+async function load() {
+    if(loadPromise) return loadPromise;
     loadPromise=(async()=>{
-        try {applyState(await api('state'),fillSettings);}
+        try {applyState(await api('state'));}
         catch(error) {$('load-error-text').textContent=(state?'Showing the last loaded sessions. ':'')+error.message;$('load-error').hidden=false;throw error;}
     })();
     try {await loadPromise;} finally {loadPromise=null;}
 }
-async function refreshAfterWrite(fillSettings=false) {
+async function refreshAfterWrite() {
     // A refresh already running may have read the journal before this write.
     if(loadPromise)await loadPromise.catch(()=>{});
-    await load(fillSettings);
+    await load();
 }
 function render() {
     $('today-date').textContent=fmt(now(),{weekday:'short',day:'numeric',month:'short',year:'numeric'});
@@ -459,28 +461,117 @@ function openStopDialog(earlier) {
     showDialog('stop-dialog');
     if (earlier) $('stop-time').focus();
 }
-function populatePowerSettings() {
-    if(!state) return;
-    for(const element of $('settings-form').elements) if(element.name&&state.settings[element.name]!==undefined) element.value=state.settings[element.name];
+function settingHasEdit(input) {
+    if (input.validity.badInput) return true;
+    if (input.value === input.defaultValue) return false;
+    if (input.type === 'number' && (input.value !== '' || input.name === 'monthly_budget')) {
+        return Number(input.value) !== Number(input.defaultValue);
+    }
+    return true;
 }
+
+function setSettingInput(input, saved) {
+    const value = String(saved ?? '');
+    if (input.defaultValue !== value) input.defaultValue = value;
+    if (input.value !== value) input.value = value;
+}
+
 function rateExample() {
     const input=$('electricity-rate'), value=Number(input.value);
-    $('rate-cost-example').textContent=input.value&&input.validity.valid
+    const example=input.value&&input.validity.valid
         ? `At this rate, 1 kWh costs ${rateMoney(value)}. A 2 kWh session costs ${money(2*value)}.`
         : 'Enter a valid rate to see an example cost.';
+    if ($('rate-cost-example').textContent !== example) $('rate-cost-example').textContent = example;
 }
 function renderSavedRate() {
     const settings=state.settings;
     $('saved-rate-summary').textContent=`Saved rate: ${rateMoney(settings.rate)} / kWh · ${dateLabel(settings.rate_from+'T12:00:00+08:00')} – ${dateLabel(settings.rate_until+'T12:00:00+08:00')}`;
 }
-function populateRateSettings() {
-    if(!state) return;
-    for(const element of $('rate-form').elements) if(element.name&&state.settings[element.name]!==undefined) element.value=state.settings[element.name];
-    renderSavedRate();
-    $('rate-form').elements.rate_until.min=$('rate-form').elements.rate_from.value;
+function refreshRateFields() {
+    const { rate_from, rate_until } = $('rate-form').elements;
+    rate_until.min = rate_from.value;
     rateExample();
 }
-function populateSettings() { populatePowerSettings();populateRateSettings(); }
+
+function populateSettings(savedForm = null) {
+    for (const form of [$('rate-form'), $('settings-form')]) {
+        for (const input of form.querySelectorAll('input[name]')) {
+            // The default value is the saved value this draft started from.
+            if (!initialLoad && form !== savedForm && (settingHasEdit(input) || input === document.activeElement)) continue;
+            setSettingInput(input, state.settings[input.name]);
+        }
+    }
+    refreshRateFields();
+}
+
+function bindSettingsForm(path) {
+    const updatingRate = path === 'rate';
+    const form = $(path + '-form');
+    const notice = $(path + '-message');
+    const errorId = path + '-error';
+    const useSaved = form.querySelector('[data-use-saved-settings]');
+    const inputs = [...form.querySelectorAll('input[name]')];
+    const saveButton = form.querySelector('[type="submit"]');
+
+    form.addEventListener('input', () => {
+        notice.textContent = '';
+        if (useSaved.hidden) errorAt(errorId);
+        if (updatingRate) refreshRateFields();
+    });
+
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!state) return;
+        const data = { original: {} };
+        for (const input of inputs) {
+            if (!settingHasEdit(input)) continue;
+            data[input.name] = input.value;
+            data.original[input.name] = input.defaultValue;
+        }
+        if (Object.keys(data.original).length === 0) {
+            notice.textContent = 'No settings changed.';
+            return;
+        }
+
+        useSaved.hidden = true;
+        busy(saveButton, async () => {
+            notice.textContent = updatingRate ? 'Saving electricity rate…' : 'Saving settings…';
+            for (const input of inputs) input.readOnly = true;
+            try {
+                state.settings = await api(path, 'PUT', data);
+            } catch (error) {
+                notice.textContent = '';
+                if (error.status !== 409 || !error.conflicts) throw error;
+
+                const conflicts = Object.entries(error.conflicts)
+                    .map(([name, value]) => [form.elements.namedItem(name), value]);
+                const details = conflicts.map(([input, value]) =>
+                    input.labels[0].textContent.trim() + ' is now ' + (value ?? 'blank') + '.');
+                errorAt(errorId, 'Someone else saved changes. ' + details.join(' '));
+                useSaved.hidden = false;
+                useSaved.onclick = () => {
+                    for (const [input, value] of conflicts) setSettingInput(input, value);
+                    useSaved.hidden = true;
+                    errorAt(errorId);
+                    notice.textContent = 'Saved values loaded. Review any remaining edits.';
+                    if (updatingRate) refreshRateFields();
+                    saveButton.focus();
+                };
+                return;
+            } finally {
+                for (const input of inputs) input.readOnly = false;
+            }
+
+            render();
+            populateSettings(form);
+            notice.textContent = updatingRate
+                ? 'Saved ' + rateMoney(state.settings.rate) + ' / kWh. New sessions will use this rate automatically.'
+                : 'Saved. New sessions will use these settings.';
+            toast(updatingRate ? 'Electricity rate updated.' : 'Settings saved.');
+            await refreshAfterWrite().catch(() => toast('Saved. Refresh the journal when your connection returns.'));
+        }, errorId);
+    });
+}
 async function loadHousehold() {
     if(!$('household-members'))return;
     household=await api('household');
@@ -658,32 +749,8 @@ $('stop-form').onsubmit=event=>{
         $('stop-dialog').close();await refreshAfterWrite();toast('Cooling session finished and saved.');openDetail(record);
     },'stop-error');
 };
-$('rate-form').addEventListener('input',()=>{
-    $('rate-message').textContent='';errorAt('rate-error');
-    $('rate-form').elements.rate_until.min=$('rate-form').elements.rate_from.value;
-    rateExample();
-});
-$('rate-form').onsubmit=event=>{
-    event.preventDefault();
-    const data=Object.fromEntries(new FormData(event.currentTarget));
-    busy(event.submitter,async()=>{
-        $('rate-message').textContent='Saving electricity rate…';
-        try {
-            state.settings=await api('rate','PUT',data);
-        } catch(error) { $('rate-message').textContent='';throw error; }
-        render();populateRateSettings();
-        $('rate-message').textContent=`Saved ${rateMoney(state.settings.rate)} / kWh. New sessions will use this rate automatically.`;
-        toast('Electricity rate updated.');
-        await refreshAfterWrite().catch(()=>toast('Rate saved. Refresh the journal when your connection returns.'));
-    },'rate-error');
-};
-$('settings-form').onsubmit=event=>{
-    event.preventDefault();busy(event.submitter,async()=>{
-        const data=Object.fromEntries(new FormData(event.currentTarget));
-        state.settings=await api('settings','PUT',data);render();populatePowerSettings();$('settings-message').textContent='Saved. New sessions will use these settings.';toast('Settings saved.');
-        await refreshAfterWrite().catch(()=>toast('Settings saved. Refresh the journal when your connection returns.'));
-    }).catch(()=>{});
-};
+bindSettingsForm('rate');
+bindSettingsForm('settings');
 $('history-month').onchange=()=>state&&renderHistory();$('clear-filter').onclick=()=>{$('history-month').value='';if(state)renderHistory();};
 $('retry-load').onclick=()=>load().catch(()=>{});
 if($('invite-form'))$('invite-form').onsubmit=event=>{
