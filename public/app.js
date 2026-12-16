@@ -274,7 +274,8 @@ function render({ summaryChanged = true, activeChanged = true, budgetChanged = t
 }
 function emptyState() { return `<div class="empty-state"><div class="empty-icon">${icon('clock')}</div><h3>No sessions yet</h3><button class="text-button" data-action="focus-log">Log a session ${icon('arrow')}</button></div>`; }
 function temperatureLabel(session) {
-    const temperatures = [session.temperature, ...(session.temperature_changes ?? []).map(change => change.temperature)];
+    const temperatures = session.month_estimate?.temperatures
+        ?? [session.temperature, ...(session.temperature_changes ?? []).map(change => change.temperature)];
     const min = Math.min(...temperatures);
     const max = Math.max(...temperatures);
     return min === max ? min + '°C' : min + '–' + max + '°C';
@@ -282,8 +283,11 @@ function temperatureLabel(session) {
 function sessionTable(records) {
     if(!records.length) return emptyState();
     return `<div class="table-scroll"><table><thead><tr><th>Session</th><th>Duration</th><th>Settings</th><th>Energy</th><th>Est. cost</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>${records.map(s=>{
-        const usedEco=ecoChanges(s).some(change=>change.enabled);
-        return `<tr><td><span class="row-main">${dateLabel(s.started_at)}</span><small>${timeLabel(s.started_at)} – ${timeLabel(s.ended_at)}${dateLabel(s.started_at)!==dateLabel(s.ended_at)?' (+day)':''}</small></td><td data-label="Duration">${duration(s.estimate.hours)}<small>${usedEco?`${Math.round(s.estimate.eco_minutes)} min in Eco`:'Normal cooling'}</small></td><td data-label="Settings"><span class="pill ${usedEco?'':'neutral'}">${icon(usedEco?'leaf':'snow')}${temperatureLabel(s)} · ${usedEco?'Eco recorded':'Cool'}</span></td><td data-label="Energy">${number(s.estimate.kwh)} <small style="display:inline">kWh</small></td><td class="session-cost" data-label="Est. cost">${money(s.estimate.cost)}</td><td><button class="icon-button" data-detail="${s.id}" aria-label="View session from ${dateLabel(s.started_at)}">${icon('arrow')}</button></td></tr>`;
+        const estimate = s.month_estimate ?? s.estimate;
+        const usedEco = s.month_estimate ? estimate.eco_minutes > 0 : ecoChanges(s).some(change => change.enabled);
+        const cooling = usedEco ? Math.round(estimate.eco_minutes) + ' min in Eco' : 'Normal cooling';
+        const activity = s.month_estimate ? 'Selected month \u00b7 ' + cooling : cooling;
+        return `<tr><td><span class="row-main">${dateLabel(s.started_at)}</span><small>${timeLabel(s.started_at)} – ${timeLabel(s.ended_at)}${dateLabel(s.started_at)!==dateLabel(s.ended_at)?' (+day)':''}</small></td><td data-label="Duration">${duration(estimate.hours)}<small>${activity}</small></td><td data-label="Settings"><span class="pill ${usedEco?'':'neutral'}">${icon(usedEco?'leaf':'snow')}${temperatureLabel(s)} · ${usedEco?'Eco recorded':'Cool'}</span></td><td data-label="Energy">${number(estimate.kwh)} <small style="display:inline">kWh</small></td><td class="session-cost" data-label="Est. cost">${money(estimate.cost)}</td><td><button class="icon-button" data-detail="${s.id}" aria-label="View session from ${dateLabel(s.started_at)}">${icon('arrow')}</button></td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 async function loadHistory(page = historyPage, scrollToStart = false) {
@@ -316,7 +320,7 @@ async function loadHistory(page = historyPage, scrollToStart = false) {
         historyView = { ...view, month };
         historyPage = view.page;
         list.innerHTML = view.sessions.length ? sessionTable(view.sessions) : month
-            ? '<div class="empty-state"><h3>No sessions started this month</h3><p>Choose another month or show all sessions.</p></div>'
+            ? '<div class="empty-state"><h3>No cooling recorded this month</h3><p>Choose another month or show all sessions.</p></div>'
             : emptyState();
         totals.textContent = view.total + (view.total === 1 ? ' session' : ' sessions')
             + ' · ' + number(view.kwh) + ' kWh · ' + money(view.cost);

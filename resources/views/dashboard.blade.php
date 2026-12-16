@@ -14,7 +14,7 @@
     <script src="/energy-chart.js?v=20" defer></script>
     <script src="/activity.js?v=20" defer></script>
     <script src="/climate.js?v=20" defer></script>
-    <script src="/app.js?v=22" defer></script>
+    <script src="/app.js?v=23" defer></script>
 </head>
 <body class="dashboard-page">
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -134,7 +134,7 @@
         </section>
         <section class="card">
             <div class="history-tools" id="history-tools">
-                <label>Filter by month<input type="month" id="history-month"></label>
+                <label>Filter by month (PHT)<input type="month" id="history-month"></label>
                 <button type="button" class="text-button" id="clear-filter">Show all</button>
                 <span id="filtered-total" role="status"></span>
             </div>

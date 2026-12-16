@@ -6,6 +6,7 @@ use App\Services\EnergyEstimator;
 use App\Services\SessionPreview;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -13,6 +14,8 @@ use Illuminate\Validation\ValidationException;
 class CoolingController extends Controller {
     private const RECENT_SESSIONS = 4;
     private const SESSIONS_PER_PAGE = 20;
+    private const ESTIMATE_FIELDS = ['id', 'started_at', 'ended_at', 'eco_at', 'temperature', 'room_heat',
+        'assumptions', 'temperature_changes', 'eco_changes'];
 
     public function __construct(private EnergyEstimator $estimator, private SessionPreview $previews) {}
     private function inputFor(CoolingSession $s): array {
@@ -67,17 +70,25 @@ class CoolingController extends Controller {
         ];
     }
 
+    private function sessionsOverlapping(CarbonImmutable $from, CarbonImmutable $to): Builder
+    {
+        return CoolingSession::where('started_at', '<', $to)->where('ended_at', '>', $from);
+    }
+
+    private function calculatePeriod(CoolingSession $session, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return $this->estimator->calculate($this->inputFor($session), $session->assumptions, $from, $to);
+    }
+
     private function journalTotals(CarbonImmutable $now): array
     {
         $today = $now->startOfDay();
         $weekStart = $today->subDays(6);
         $monthStart = $today->startOfMonth();
         $monthEnd = $monthStart->addMonth();
-        $completed = CoolingSession::where('ended_at', '>', $weekStart->min($monthStart))
-            ->where('started_at', '<', $monthEnd)
+        $completed = $this->sessionsOverlapping($weekStart->min($monthStart), $monthEnd)
             ->orderByDesc('started_at')
-            ->get(['started_at', 'ended_at', 'eco_at', 'temperature', 'room_heat', 'assumptions',
-                'temperature_changes', 'eco_changes']);
+            ->get([...self::ESTIMATE_FIELDS, 'estimate']);
 
         $sum = function (CarbonImmutable $from, CarbonImmutable $to, bool $includeTemperature = false) use ($completed) {
             $total = ['kwh' => 0, 'cost' => 0, 'hours' => 0];
@@ -86,12 +97,14 @@ class CoolingController extends Controller {
                 if ($session->started_at->gte($to) || $session->ended_at->lte($from)) {
                     continue;
                 }
-                $part = $this->estimator->calculate($this->inputFor($session), $session->assumptions, $from, $to);
+                $contained = $session->started_at->gte($from) && $session->ended_at->lte($to);
+                $part = ($contained ? $session->estimate : null) ?? $this->calculatePeriod($session, $from, $to);
                 foreach (array_keys($total) as $key) {
                     $total[$key] += $part[$key];
                 }
                 if ($includeTemperature) {
-                    foreach ($part['temperature_breakdown'] as $slice) {
+                    $breakdown = $part['temperature_breakdown'] ?? $this->calculatePeriod($session, $from, $to)['temperature_breakdown'];
+                    foreach ($breakdown as $slice) {
                         $temperature = $slice['temperature'];
                         $byTemperature[$temperature] ??= ['temperature' => $temperature, 'hours' => 0, 'kwh' => 0, 'cost' => 0];
                         foreach (['hours', 'kwh', 'cost'] as $key) {
@@ -101,6 +114,8 @@ class CoolingController extends Controller {
                 }
             }
             ksort($byTemperature);
+            $total['kwh'] = round($total['kwh'], 6);
+            $total['cost'] = round($total['cost'], 4);
 
             return [$total, array_values($byTemperature)];
         };
@@ -122,30 +137,54 @@ class CoolingController extends Controller {
             'page' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
         ]);
         $query = CoolingSession::whereNotNull('ended_at');
+        $wholeSessions = clone $query;
+        $monthEstimates = [];
         if (isset($filters['month'])) {
             $start = CarbonImmutable::parse($filters['month'].'-01', 'Asia/Manila');
-            $query->where('started_at', '>=', $start)->where('started_at', '<', $start->addMonth());
+            $end = $start->addMonth();
+            $query = $this->sessionsOverlapping($start, $end);
+            $wholeSessions = (clone $query)->where('started_at', '>=', $start)->where('ended_at', '<=', $end);
+            $splitSessions = (clone $query)->where(function (Builder $query) use ($start, $end) {
+                $query->where('started_at', '<', $start)->orWhere('ended_at', '>', $end);
+            })->get(self::ESTIMATE_FIELDS);
+            foreach ($splitSessions as $session) {
+                $estimate = $this->calculatePeriod($session, $start, $end);
+                $monthEstimates[$session->id] = [
+                    'hours' => $estimate['hours'], 'kwh' => $estimate['kwh'], 'cost' => $estimate['cost'],
+                    'eco_minutes' => $estimate['eco_minutes'],
+                    'temperatures' => array_column($estimate['temperature_breakdown'], 'temperature'),
+                ];
+            }
         }
 
-        // Let each database extract its JSON numbers and sum the matching rows in SQL.
-        $grammar = $query->getQuery()->getGrammar();
+        // Sum saved estimates in SQL. Only sessions crossing the month boundary need clipping.
+        $grammar = $wholeSessions->getQuery()->getGrammar();
         $energy = $grammar->wrap('estimate->kwh');
         $cost = $grammar->wrap('estimate->cost');
-        $totals = (clone $query)->toBase()
+        $totals = $wholeSessions->toBase()
             ->selectRaw("COUNT(*) AS total, SUM(CAST($energy AS DOUBLE PRECISION)) AS kwh, SUM(CAST($cost AS DOUBLE PRECISION)) AS cost")
             ->first();
-        $count = (int) $totals->total;
+        $count = (int) $totals->total + count($monthEstimates);
         $pages = max(1, (int) ceil($count / self::SESSIONS_PER_PAGE));
         $page = min((int) ($filters['page'] ?? 1), $pages);
+        $sessions = $query->orderByDesc('started_at')->orderByDesc('id')
+            ->forPage($page, self::SESSIONS_PER_PAGE)->get()
+            ->map(function (CoolingSession $session) use ($monthEstimates) {
+                $record = $session->toArray();
+                if (isset($monthEstimates[$session->id])) {
+                    $record['month_estimate'] = $monthEstimates[$session->id];
+                }
+
+                return $record;
+            });
 
         return response()->json([
-            'sessions' => $query->orderByDesc('started_at')->orderByDesc('id')
-                ->forPage($page, self::SESSIONS_PER_PAGE)->get(),
+            'sessions' => $sessions,
             'page' => $page,
             'pages' => $pages,
             'total' => $count,
-            'kwh' => (float) $totals->kwh,
-            'cost' => (float) $totals->cost,
+            'kwh' => round((float) $totals->kwh + array_sum(array_column($monthEstimates, 'kwh')), 6),
+            'cost' => round((float) $totals->cost + array_sum(array_column($monthEstimates, 'cost')), 4),
         ])->header('Cache-Control', 'private, no-store');
     }
 

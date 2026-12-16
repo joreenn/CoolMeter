@@ -70,6 +70,70 @@ class JournalHistoryTest extends TestCase
         $this->getJson('/api/sessions/'.$timer)->assertNotFound();
     }
 
+    public function test_month_history_splits_a_session_using_its_recorded_settings_and_matches_overview(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-02 12:00:00', 'Asia/Manila'));
+        $this->putCoolingSettings([
+            'rate' => 10, 'rate_from' => '2026-11-01', 'rate_until' => '2026-12-31',
+            'eco_watts' => 500, 'temperature_percent_per_degree' => 5,
+        ])->assertOk();
+        $crossing = $this->createWithPreview(array_replace(self::SETTINGS, [
+            'room_heat' => 'warm',
+            'started_at' => '2026-11-30T23:00',
+            'ended_at' => '2026-12-01T01:00',
+            'temperature_changes' => [['at' => '2026-11-30T23:45', 'temperature' => 27]],
+            'eco_changes' => [
+                ['at' => '2026-11-30T23:30', 'enabled' => true],
+                ['at' => '2026-12-01T00:30', 'enabled' => false],
+            ],
+        ]))->assertCreated()->json('id');
+        $wholeDecember = $this->record(CarbonImmutable::parse('2026-12-01 20:00:00', 'Asia/Manila'));
+
+        $november = $this->getJson('/api/sessions?month=2026-11')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('sessions.0.id', $crossing)
+            ->assertJsonPath('sessions.0.month_estimate.hours', 1)
+            ->assertJsonPath('sessions.0.month_estimate.eco_minutes', 30);
+        $december = $this->getJson('/api/sessions?month=2026-12')->assertOk()
+            ->assertJsonPath('total', 2)->assertJsonPath('sessions.0.id', $wholeDecember->id)
+            ->assertJsonMissingPath('sessions.0.month_estimate')
+            ->assertJsonPath('sessions.1.id', $crossing)
+            ->assertJsonPath('sessions.1.estimate.hours', 2)
+            ->assertJsonPath('sessions.1.month_estimate.hours', 1)
+            ->assertJsonPath('sessions.1.month_estimate.eco_minutes', 30)
+            ->assertJsonPath('sessions.1.month_estimate.temperatures', [27]);
+
+        $this->assertEqualsWithDelta(0.69875, $november->json('kwh'), 0.000001);
+        $this->assertEqualsWithDelta(6.9875, $november->json('cost'), 0.000001);
+        $this->assertEqualsWithDelta(0.55575, $december->json('sessions.1.month_estimate.kwh'), 0.000001);
+        $this->assertEqualsWithDelta(5.5575, $december->json('sessions.1.month_estimate.cost'), 0.000001);
+        $this->assertEqualsWithDelta($wholeDecember->estimate['cost'] + 5.5575, $december->json('cost'), 0.000001);
+
+        $overview = $this->getJson('/api/state')->assertOk()->json('month');
+        $this->assertSame($overview['kwh'], $december->json('kwh'));
+        $this->assertSame($overview['cost'], $december->json('cost'));
+
+        $this->getJson('/api/sessions/'.$crossing)->assertOk()->assertJsonPath('estimate.hours', 2)
+            ->assertJsonMissingPath('month_estimate');
+        $all = $this->getJson('/api/sessions')->assertOk()->assertJsonPath('total', 2)
+            ->assertJsonMissingPath('sessions.1.month_estimate');
+        $this->assertEqualsWithDelta($november->json('cost') + $december->json('cost'), $all->json('cost'), 0.000001);
+    }
+
+    public function test_sessions_touching_midnight_are_listed_only_in_the_month_they_used(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-02 12:00:00', 'Asia/Manila'));
+        $midnight = CarbonImmutable::parse('2026-12-01 00:00:00', 'Asia/Manila');
+        $before = $this->record($midnight->subHour());
+        $after = $this->record($midnight);
+
+        $this->getJson('/api/sessions?month=2026-11')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('sessions.0.id', $before->id)
+            ->assertJsonMissingPath('sessions.0.month_estimate');
+        $this->getJson('/api/sessions?month=2026-12')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('sessions.0.id', $after->id)
+            ->assertJsonMissingPath('sessions.0.month_estimate');
+    }
+
     public function test_unchanged_refresh_reads_the_running_timer_and_settings_without_scanning_completed_sessions(): void
     {
         $this->travelTo(CarbonImmutable::parse('2026-12-17 18:00:00', 'Asia/Manila'));
