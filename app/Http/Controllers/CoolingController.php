@@ -5,6 +5,7 @@ use App\Models\CoolingSetting;
 use App\Services\EnergyEstimator;
 use App\Services\SessionPreview;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -336,7 +337,19 @@ class CoolingController extends Controller {
     {
         $presence = $required ? 'required' : 'sometimes';
         return [
-            'rate' => [$presence, 'numeric', 'decimal:0,4', 'min:0.01', 'max:100'],
+            'rate' => [
+                'bail',
+                $presence,
+                static function (string $attribute, mixed $value, Closure $fail): void {
+                    if (is_string($value) && strlen($value) > 16) {
+                        $fail('The electricity rate must be 16 characters or fewer.');
+                    }
+                },
+                'numeric',
+                'decimal:0,4',
+                'min:0.01',
+                'max:100',
+            ],
             'rate_from' => [$presence, 'date_format:Y-m-d'],
             'rate_until' => [$presence, 'date_format:Y-m-d', 'after_or_equal:rate_from'],
         ];

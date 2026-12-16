@@ -163,9 +163,26 @@ class RateSettingsTest extends TestCase
 
     public function test_rate_accepts_the_supported_bounds_and_four_decimal_precision(): void
     {
-        foreach ([0.01, '13.1234', 100] as $rate) {
+        $rates = [0.01, '13.1234', 100, str_pad('13.1234', 16, '0', STR_PAD_LEFT)];
+        foreach ($rates as $rate) {
             $this->putJson('/api/rate', $this->tariff(['rate' => $rate]))->assertOk();
             $this->assertEqualsWithDelta((float) $rate, (float) CoolingSetting::current()['rate'], 0.0000001);
+        }
+    }
+
+    public function test_overlong_rate_input_cannot_change_tariff_or_power_settings(): void
+    {
+        CoolingSetting::create(['id' => 1, 'values' => CoolingSetting::current()]);
+        $before = CoolingSetting::findOrFail(1)->getRawOriginal();
+        $tariff = $this->tariff(['rate' => str_pad('13.1234', 17, '0', STR_PAD_LEFT)]);
+        $updates = [
+            '/api/rate' => $tariff,
+            '/api/settings' => array_replace(CoolingSetting::current(), $tariff, ['normal_watts' => 900]),
+        ];
+
+        foreach ($updates as $path => $payload) {
+            $this->putJson($path, $payload)->assertUnprocessable()->assertJsonValidationErrors(['rate']);
+            $this->assertSame($before, CoolingSetting::findOrFail(1)->getRawOriginal());
         }
     }
 
