@@ -191,6 +191,8 @@ td small{display:block;color:var(--muted);font-size:12px;margin-top:4px}.row-mai
 .pill .icon{width:14px;height:14px}.pill.neutral{background:var(--surface);color:var(--muted)}
 .history-tools{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:24px}.history-tools label{font-size:14px}.history-tools input{min-width:175px}
 .history-tools>span{margin-left:auto;color:var(--muted);font-size:14px;margin-bottom:12px}
+.history-pagination{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:20px}
+.history-pagination>span{color:var(--muted);font-size:14px}
 .empty-state{text-align:center;padding:40px 20px}.empty-icon{display:inline-grid;place-items:center;width:48px;height:48px;border-radius:15px;background:var(--mint);color:var(--green);margin-bottom:16px}
 .empty-state h3{font-size:20px;margin:0 0 10px}.empty-state p{font-size:14px;margin:0}.empty-state .text-button{margin-top:12px}
 footer{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin-top:24px}footer>.icon{width:17px;height:17px}footer .text-button{margin-left:auto;font-size:12px;white-space:nowrap}

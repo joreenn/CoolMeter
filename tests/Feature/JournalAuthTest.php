@@ -23,6 +23,8 @@ class JournalAuthTest extends TestCase
         $this->get('/')->assertRedirect('/login');
         $this->getJson('/api/state')->assertUnauthorized();
         $this->get('/api/state')->assertUnauthorized()->assertJsonPath('message', 'Please sign in to your journal.');
+        $this->getJson('/api/sessions')->assertUnauthorized();
+        $this->getJson('/api/sessions/1')->assertUnauthorized();
         $this->getJson('/api/export')->assertUnauthorized();
         $this->postJson('/api/sessions', [])->assertUnauthorized();
         $this->postJson('/api/sessions/start', [])->assertUnauthorized();

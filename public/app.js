@@ -13,6 +13,7 @@ const fromInput = (value) => new Date((value.length === 16 ? value + ':00' : val
 const duration = (hours) => {const minutes=Math.round(hours*60);return `${Math.floor(minutes/60)}h ${minutes%60}m`;};
 let state, mode='live', editId=null, pending=null, selectedRecord=null, ecoContext='manual', clockOffset=0, deleteTarget=null;
 let toastTimeout, initialLoad=true, loadPromise=null, lastLoadedAt=0, household=null;
+let historyView = null, historyPage = 1, historyRequest = 0;
 let temperatureSessionId, stopSessionId, ecoSessionId, editRevision, ecoRevision, deleteRevision;
 let editStale=false, ecoRecord=null, conflictTarget=null;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -90,6 +91,7 @@ function changePage(page) {
     $('page-context').textContent={overview:'Overview',history:'Session history',settings:'Settings'}[page];
     history.replaceState(null,'','#'+page); window.scrollTo({top:0,behavior:'instant'});
     if(page==='settings') loadHousehold().catch(error=>{if($('household-members'))$('household-members').textContent=error.message;});
+    if (page === 'history') loadHistory();
 }
 function setTemperature(value) {
     value=Math.min(30,Math.max(16,Math.round(Number(value)||26)));
@@ -213,15 +215,27 @@ function resetForm() {
     setMode('live');
 }
 function applyState(data) {
-    state=data; clockOffset=new Date(data.server_now).getTime()-Date.now(); lastLoadedAt=Date.now();
-    render(); populateSettings();
+    const previous = state;
+    state = { ...state, ...data };
+    clockOffset = new Date(data.server_now).getTime() - Date.now();
+    lastLoadedAt = Date.now();
+    render({
+        summaryChanged: previous?.summary_key !== state.summary_key,
+        activeChanged: !previous || previous.active?.revision !== state.active?.revision,
+        budgetChanged: previous?.settings.monthly_budget !== state.settings.monthly_budget,
+    });
+    populateSettings();
+    if (previous && previous.history_revision !== state.history_revision && !$('page-history').hidden) {
+        loadHistory();
+    }
     if(initialLoad) { resetForm(); initialLoad=false; }
     $('load-error').hidden=true;
 }
 async function load() {
     if(loadPromise) return loadPromise;
     loadPromise=(async()=>{
-        try {applyState(await api('state'));}
+        const path = state?.summary_key ? 'state?summary=' + encodeURIComponent(state.summary_key) : 'state';
+        try {applyState(await api(path));}
         catch(error) {$('load-error-text').textContent=(state?'Showing the last loaded sessions. ':'')+error.message;$('load-error').hidden=false;throw error;}
     })();
     try {await loadPromise;} finally {loadPromise=null;}
@@ -231,12 +245,16 @@ async function refreshAfterWrite() {
     if(loadPromise)await loadPromise.catch(()=>{});
     await load();
 }
-function render() {
-    $('today-date').textContent=fmt(now(),{weekday:'short',day:'numeric',month:'short',year:'numeric'});
-    $('month-name').textContent=fmt(now(),{month:'long'});
-    $('month-cost').textContent=money(state.month.cost); $('month-kwh').textContent=number(state.month.kwh);
-    $('month-hours').textContent=number(state.month.hours,1); $('today-cost').textContent=money(state.today.cost);
-    $('history-count').textContent=state.sessions.length;
+function render({ summaryChanged = true, activeChanged = true, budgetChanged = true } = {}) {
+    if (summaryChanged) {
+        $('today-date').textContent=fmt(now(),{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+        $('month-name').textContent=fmt(now(),{month:'long'});
+        $('month-cost').textContent=money(state.month.cost); $('month-kwh').textContent=number(state.month.kwh);
+        $('month-hours').textContent=number(state.month.hours,1); $('today-cost').textContent=money(state.today.cost);
+        $('history-count').textContent=state.sessions_count;
+        $('recent-sessions').innerHTML=sessionTable(state.sessions);
+        window.renderEnergyExplorer(state);
+    }
     const s=state.settings;
     renderSavedRate();
     $('rate-number').innerHTML=rateMoney(s.rate)+' <span>/ kWh</span>';
@@ -245,9 +263,11 @@ function render() {
     $('rate-source').href=s.rate_source_url;
     const day=toInput(now()).slice(0,10); $('rate-warning').hidden=day>=s.rate_from&&day<=s.rate_until;
     $('rate-warning').textContent=day>s.rate_until?'Rate period has expired. Update it from your latest bill.':'This rate period has not started yet. Check the rate in Settings.';
-    $('recent-sessions').innerHTML=sessionTable(state.sessions.slice(0,4)); renderHistory(); renderActive(); renderACPreview();
-    window.renderEnergyExplorer(state);window.renderCoolingActivity(state);
-    window.renderCoolingInsights(state);
+    if (activeChanged) renderActive();
+    else updateTimer();
+    renderACPreview();
+    if (summaryChanged || activeChanged) window.renderCoolingActivity(state);
+    if (summaryChanged || budgetChanged) window.renderCoolingInsights(state);
     $('use-last-settings').hidden=!!editId || !state.sessions.length;
     $('session-submit').disabled=editStale||(mode==='live'&&!!state.active);
     refreshDateBounds();
@@ -266,12 +286,62 @@ function sessionTable(records) {
         return `<tr><td><span class="row-main">${dateLabel(s.started_at)}</span><small>${timeLabel(s.started_at)} – ${timeLabel(s.ended_at)}${dateLabel(s.started_at)!==dateLabel(s.ended_at)?' (+day)':''}</small></td><td data-label="Duration">${duration(s.estimate.hours)}<small>${usedEco?`${Math.round(s.estimate.eco_minutes)} min in Eco`:'Normal cooling'}</small></td><td data-label="Settings"><span class="pill ${usedEco?'':'neutral'}">${icon(usedEco?'leaf':'snow')}${temperatureLabel(s)} · ${usedEco?'Eco recorded':'Cool'}</span></td><td data-label="Energy">${number(s.estimate.kwh)} <small style="display:inline">kWh</small></td><td class="session-cost" data-label="Est. cost">${money(s.estimate.cost)}</td><td><button class="icon-button" data-detail="${s.id}" aria-label="View session from ${dateLabel(s.started_at)}">${icon('arrow')}</button></td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
-function renderHistory() {
-    const filter=$('history-month').value;
-    const records=state.sessions.filter(s=>!filter||toInput(s.started_at).slice(0,7)===filter);
-    $('all-sessions').innerHTML=records.length?sessionTable(records):filter?'<div class="empty-state"><h3>No sessions started this month</h3><p>Choose another month or show all sessions.</p></div>':emptyState();
-    $('filtered-total').textContent=`${records.length} session${records.length===1?'':'s'} · ${number(records.reduce((a,s)=>a+s.estimate.kwh,0))} kWh · ${money(records.reduce((a,s)=>a+s.estimate.cost,0))}`;
+async function loadHistory(page = historyPage, scrollToStart = false) {
+    const request = ++historyRequest;
+    const month = $('history-month').value;
+    historyPage = page;
+    const list = $('all-sessions');
+    const totals = $('filtered-total');
+    const pagination = $('history-pagination');
+    const previous = $('history-previous');
+    const next = $('history-next');
+    const retry = $('retry-history');
+
+    errorAt('history-error');
+    retry.hidden = true;
+    previous.disabled = next.disabled = true;
+    list.setAttribute('aria-busy', 'true');
+    if (historyView?.month !== month) {
+        historyView = null;
+        list.replaceChildren();
+        totals.textContent = 'Loading sessions…';
+        pagination.hidden = true;
+    }
+
+    const filters = new URLSearchParams({ page });
+    if (month) filters.set('month', month);
+    try {
+        const view = await api('sessions?' + filters);
+        if (request !== historyRequest) return;
+        historyView = { ...view, month };
+        historyPage = view.page;
+        list.innerHTML = view.sessions.length ? sessionTable(view.sessions) : month
+            ? '<div class="empty-state"><h3>No sessions started this month</h3><p>Choose another month or show all sessions.</p></div>'
+            : emptyState();
+        totals.textContent = view.total + (view.total === 1 ? ' session' : ' sessions')
+            + ' · ' + number(view.kwh) + ' kWh · ' + money(view.cost);
+        $('history-page-label').textContent = 'Page ' + view.page + ' of ' + view.pages;
+        pagination.hidden = view.pages <= 1;
+        if (scrollToStart && !$('page-history').hidden) $('history-tools').scrollIntoView({ block: 'start' });
+    } catch (error) {
+        if (request !== historyRequest) return;
+        if (!historyView) totals.textContent = '';
+        errorAt('history-error', (historyView ? 'Showing the last loaded sessions. ' : '') + error.message);
+        retry.hidden = false;
+    } finally {
+        if (request === historyRequest) {
+            list.setAttribute('aria-busy', 'false');
+            previous.disabled = !historyView || historyView.page <= 1;
+            next.disabled = !historyView || historyView.page >= historyView.pages;
+        }
+    }
 }
+
+function findSession(id) {
+    return state?.sessions.find(session => session.id === id)
+        ?? historyView?.sessions.find(session => session.id === id);
+}
+
 function liveEstimate(s) {
     const settings = s.assumptions;
     const start = new Date(s.started_at).getTime();
@@ -591,10 +661,14 @@ document.addEventListener('click', event=>{
             const id=conflictTarget ?? editId;
             const reopenEco=$('eco-dialog').open && ecoContext==='live';
             await load();
+            let record;
+            if (id && state.active?.id !== id) {
+                try { record = await api('sessions/' + id); }
+                catch (error) { if (error.status !== 404) throw error; }
+            }
             ['eco-dialog','result-dialog','confirm-dialog','detail-dialog'].forEach(dialog=>$(dialog).close());
             if(editId===id) resetForm();
             document.querySelectorAll('[data-review-latest]').forEach(control=>control.hidden=true);
-            const record=state.sessions.find(session=>session.id===id);
             if(record) openDetail(record);
             else if(state.active?.id===id) {
                 changePage('overview');
@@ -623,7 +697,12 @@ document.addEventListener('click', event=>{
         if(page.hasAttribute('data-focus-rate')) { $('rate-form').scrollIntoView({block:'start',behavior:'instant'});$('electricity-rate').focus({preventScroll:true}); }
         return;
     }
-    const detail=event.target.closest('[data-detail]');if(detail&&state){openDetail(state.sessions.find(s=>s.id===Number(detail.dataset.detail)));return;}
+    const detail = event.target.closest('[data-detail]');
+    if (detail) {
+        const record = findSession(Number(detail.dataset.detail));
+        if (record) openDetail(record);
+        return;
+    }
     const action=event.target.closest('[data-action]')?.dataset.action;
     if(action==='method') showDialog('method-dialog');
     if(action==='focus-log'){changePage('overview');$('log-card').scrollIntoView({behavior:'smooth',block:'center'});$('mode-'+mode).focus({preventScroll:true});}
@@ -724,7 +803,7 @@ $('edit-session').onclick=()=>{
 };
 function confirmDelete(id,live=false) {
     deleteTarget=id;
-    const record=live?state.active:selectedRecord?.id===id?selectedRecord:state.sessions.find(session=>session.id===id);
+    const record=live?state.active:selectedRecord?.id===id?selectedRecord:findSession(id);
     deleteRevision=record?.revision;
     $('confirm-dialog').querySelector('[data-review-latest]').hidden=true;
     errorAt('confirm-error');$('confirm-title').textContent=live?'Discard this timer?':'Delete this session?';
@@ -751,7 +830,14 @@ $('stop-form').onsubmit=event=>{
 };
 bindSettingsForm('rate');
 bindSettingsForm('settings');
-$('history-month').onchange=()=>state&&renderHistory();$('clear-filter').onclick=()=>{$('history-month').value='';if(state)renderHistory();};
+$('history-month').onchange = () => loadHistory(1);
+$('clear-filter').onclick = () => {
+    $('history-month').value = '';
+    loadHistory(1);
+};
+$('history-previous').onclick = () => loadHistory(historyView.page - 1, true);
+$('history-next').onclick = () => loadHistory(historyView.page + 1, true);
+$('retry-history').onclick = () => loadHistory();
 $('retry-load').onclick=()=>load().catch(()=>{});
 if($('invite-form'))$('invite-form').onsubmit=event=>{
     event.preventDefault();busy(event.submitter,async()=>{

@@ -24,6 +24,8 @@ Route::prefix('api/household')->controller(HouseholdController::class)->group(fu
 });
 Route::prefix('api')->controller(CoolingController::class)->group(function () {
     Route::get('state', 'state');
+    Route::get('sessions', 'history');
+    Route::get('sessions/{id}', 'session')->whereNumber('id');
     Route::post('estimate', 'estimate');
     Route::post('sessions', 'store');
     Route::post('sessions/start', 'start');

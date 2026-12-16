@@ -76,7 +76,7 @@ class HouseholdTest extends TestCase
         try {
             $this->ecoWithRevision($id, ['eco_at' => CarbonImmutable::now()->subMinutes(5)->format('Y-m-d\TH:i')])->assertOk();
             $this->postJson('/api/sessions/'.$id.'/stop')->assertOk();
-            $this->actingAs($this->owner)->getJson('/api/state')->assertOk()->assertJsonCount(1, 'sessions')->assertJsonPath('active', null);
+            $this->actingAs($this->owner)->getJson('/api/state')->assertOk()->assertJsonPath('sessions_count', 1)->assertJsonPath('active', null);
             $saved = CoolingSession::findOrFail($id)->getAttributes();
             $member = User::where('email', 'brother@example.test')->sole();
             $this->deleteJson('/api/household/members/'.$member->id)->assertOk();

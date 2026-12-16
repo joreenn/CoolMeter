@@ -77,7 +77,7 @@ class CoolingTest extends TestCase {
     public function test_only_one_timer_can_run_and_it_survives_a_state_reload(): void {
         $this->postJson('/api/sessions/start',$this->entry())->assertCreated();
         $this->postJson('/api/sessions/start',$this->entry())->assertConflict();
-        $this->getJson('/api/state')->assertOk()->assertJsonPath('active.temperature',26)->assertJsonCount(0,'sessions');
+        $this->getJson('/api/state')->assertOk()->assertJsonPath('active.temperature',26)->assertJsonPath('sessions_count', 0);
         $this->assertDatabaseCount('cooling_sessions',1);
     }
     public function test_live_eco_and_stop_then_repeat_stop_is_rejected(): void {
@@ -88,7 +88,7 @@ class CoolingTest extends TestCase {
         $this->ecoWithRevision($id,['eco_at'=>'2026-10-29T20:10'])->assertOk();
         $this->postJson('/api/sessions/'.$id.'/stop',[])->assertOk();
         $this->postJson('/api/sessions/'.$id.'/stop',[])->assertConflict();
-        $this->getJson('/api/state')->assertJsonPath('active',null)->assertJsonCount(1,'sessions');
+        $this->getJson('/api/state')->assertJsonPath('active',null)->assertJsonPath('sessions_count', 1);
     }
     public function test_rate_period_warning_and_csv_export(): void {
         $this->createWithPreview($this->entry(['started_at'=>'2026-10-01T18:00','ended_at'=>'2026-10-01T19:00','eco_at'=>null]))->assertCreated()->assertJsonPath('estimate.rate_outside_period',true);

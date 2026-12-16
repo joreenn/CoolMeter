@@ -7,14 +7,14 @@
     <title>CoolMeter · AC energy &amp; cost</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
     <script src="/theme.js?v=20"></script>
-    <link rel="stylesheet" href="/app.css?v=20">
+    <link rel="stylesheet" href="/app.css?v=22">
     <link rel="stylesheet" href="/experience.css?v=20">
     <script type="application/json" id="initial-state">{!! json_encode($initialState ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
     <script src="/insights.js?v=20" defer></script>
     <script src="/energy-chart.js?v=20" defer></script>
     <script src="/activity.js?v=20" defer></script>
     <script src="/climate.js?v=20" defer></script>
-    <script src="/app.js?v=21" defer></script>
+    <script src="/app.js?v=22" defer></script>
 </head>
 <body class="dashboard-page">
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -127,7 +127,27 @@
         <section class="card history-card"><div class="section-heading"><div><h2>Recent sessions</h2></div><button class="text-button" data-page="history">View all sessions <svg aria-hidden="true" class="icon"><use href="#arrow"/></svg></button></div><div id="recent-sessions"></div></section>
         <footer><svg aria-hidden="true" class="icon"><use href="#info"/></svg>Estimated usage. Actual consumption varies.<button class="text-button" data-action="method">How we estimate ↗</button></footer>
     </div>
-    <div class="page" id="page-history" hidden><section class="page-heading"><div><div class="greeting">YOUR ENERGY JOURNAL</div><h1>Your cooling history<span>.</span></h1></div><a class="btn btn-white" href="/api/export"><svg aria-hidden="true" class="icon"><use href="#download"/></svg>Export CSV</a></section><section class="card"><div class="history-tools"><label>Filter by month<input type="month" id="history-month"></label><button class="text-button" id="clear-filter">Show all</button><span id="filtered-total"></span></div><div id="all-sessions"></div></section></div>
+    <div class="page" id="page-history" hidden>
+        <section class="page-heading">
+            <div><div class="greeting">YOUR ENERGY JOURNAL</div><h1>Your cooling history<span>.</span></h1></div>
+            <a class="btn btn-white" href="/api/export"><svg aria-hidden="true" class="icon"><use href="#download"/></svg>Export CSV</a>
+        </section>
+        <section class="card">
+            <div class="history-tools" id="history-tools">
+                <label>Filter by month<input type="month" id="history-month"></label>
+                <button type="button" class="text-button" id="clear-filter">Show all</button>
+                <span id="filtered-total" role="status"></span>
+            </div>
+            <div class="form-error" id="history-error" role="alert" hidden></div>
+            <button type="button" class="btn btn-white" id="retry-history" hidden>Retry history</button>
+            <div id="all-sessions"></div>
+            <nav class="history-pagination" id="history-pagination" aria-label="History pages" hidden>
+                <button type="button" class="btn btn-white" id="history-previous" disabled>Previous</button>
+                <span id="history-page-label" role="status"></span>
+                <button type="button" class="btn btn-white" id="history-next" disabled>Next</button>
+            </nav>
+        </section>
+    </div>
     <div class="page" id="page-settings" hidden><section class="page-heading"><div><div class="greeting">YOUR HOME, YOUR SETTINGS</div><h1>Fine-tune your estimates<span>.</span></h1></div></section><div class="settings-layout">
 <form id="rate-form" class="card rate-settings-card" aria-labelledby="rate-settings-heading">
     <div class="section-heading"><div><h2 id="rate-settings-heading">Update electricity rate</h2><p>Davao Light · residential</p></div><svg class="icon" aria-hidden="true"><use href="#bolt"/></svg></div>

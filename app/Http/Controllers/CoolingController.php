@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 class CoolingController extends Controller {
+    private const RECENT_SESSIONS = 4;
+    private const SESSIONS_PER_PAGE = 20;
+
     public function __construct(private EnergyEstimator $estimator, private SessionPreview $previews) {}
     private function inputFor(CoolingSession $s): array {
         return [
@@ -20,22 +23,73 @@ class CoolingController extends Controller {
             'eco_changes' => $s->eco_changes,
         ];
     }
-    public function dashboard() {
-        return response()->view('dashboard', ['initialState' => $this->journalState()])->header('Cache-Control', 'private, no-store');
+    public function dashboard()
+    {
+        return response()->view('dashboard', ['initialState' => $this->journalState()])
+            ->header('Cache-Control', 'private, no-store');
     }
-    public function state() {
-        return response()->json($this->journalState())->header('Cache-Control', 'private, no-store');
+
+    public function state(Request $request)
+    {
+        $knownSummary = $request->query('summary');
+
+        return response()->json($this->journalState(is_string($knownSummary) ? $knownSummary : null))
+            ->header('Cache-Control', 'private, no-store');
     }
-    private function journalState(): array {
-        $sessions = CoolingSession::orderByDesc('started_at')->get();
-        $completed = $sessions->whereNotNull('ended_at'); $now = CarbonImmutable::now('Asia/Manila');
-        $sum = function ($from, $to, bool $includeTemperature = false) use ($completed) {
+
+    private function journalState(?string $knownSummary = null): array
+    {
+        $now = CarbonImmutable::now('Asia/Manila');
+        $settings = CoolingSetting::find(1) ?? new CoolingSetting();
+        $historyRevision = $settings->history_revision ?? 0;
+        $summary = $now->toDateString().':'.$historyRevision.':'.config('cooling.version');
+        $active = CoolingSession::where('active_slot', 1)->first();
+        $state = [
+            'settings' => $settings->effectiveValues(),
+            'server_now' => $now->toIso8601String(),
+            'summary_key' => $summary,
+            'history_revision' => $historyRevision,
+            'active' => $active ? $active->toArray() + ['live_estimate' => $this->estimator->calculate(
+                array_replace($this->inputFor($active), ['ended_at' => $now]), $active->assumptions)] : null,
+        ];
+
+        // Saved totals only change after a completed session changes or a new day starts.
+        if ($knownSummary === $summary) {
+            return $state;
+        }
+
+        $completed = CoolingSession::whereNotNull('ended_at');
+
+        return $state + $this->journalTotals($now) + [
+            'sessions_count' => (clone $completed)->count(),
+            'sessions' => $completed->orderByDesc('started_at')->orderByDesc('id')
+                ->limit(self::RECENT_SESSIONS)->get(),
+        ];
+    }
+
+    private function journalTotals(CarbonImmutable $now): array
+    {
+        $today = $now->startOfDay();
+        $weekStart = $today->subDays(6);
+        $monthStart = $today->startOfMonth();
+        $monthEnd = $monthStart->addMonth();
+        $completed = CoolingSession::where('ended_at', '>', $weekStart->min($monthStart))
+            ->where('started_at', '<', $monthEnd)
+            ->orderByDesc('started_at')
+            ->get(['started_at', 'ended_at', 'eco_at', 'temperature', 'room_heat', 'assumptions',
+                'temperature_changes', 'eco_changes']);
+
+        $sum = function (CarbonImmutable $from, CarbonImmutable $to, bool $includeTemperature = false) use ($completed) {
             $total = ['kwh' => 0, 'cost' => 0, 'hours' => 0];
             $byTemperature = [];
-            foreach ($completed as $s) {
-                if ($s->started_at->gte($to) || $s->ended_at->lte($from)) { continue; }
-                $part = $this->estimator->calculate($this->inputFor($s), $s->assumptions, $from, $to);
-                foreach ($total as $key => $value) { $total[$key] += $part[$key]; }
+            foreach ($completed as $session) {
+                if ($session->started_at->gte($to) || $session->ended_at->lte($from)) {
+                    continue;
+                }
+                $part = $this->estimator->calculate($this->inputFor($session), $session->assumptions, $from, $to);
+                foreach (array_keys($total) as $key) {
+                    $total[$key] += $part[$key];
+                }
                 if ($includeTemperature) {
                     foreach ($part['temperature_breakdown'] as $slice) {
                         $temperature = $slice['temperature'];
@@ -46,28 +100,64 @@ class CoolingController extends Controller {
                     }
                 }
             }
-            if ($includeTemperature) {
-                ksort($byTemperature);
-                $total['temperature_breakdown'] = array_values($byTemperature);
-            }
-            return $total;
+            ksort($byTemperature);
+
+            return [$total, array_values($byTemperature)];
         };
+
         $week = [];
-        for ($i = 6; $i >= 0; $i--) {
-            $day = $now->startOfDay()->subDays($i);
-            $week[] = ['date' => $day->toDateString()] + $sum($day, $day->addDay());
+        for ($day = $weekStart; $day->lte($today); $day = $day->addDay()) {
+            [$dayTotal] = $sum($day, $day->addDay());
+            $week[] = ['date' => $day->toDateString()] + $dayTotal;
         }
-        $active = $sessions->firstWhere('active_slot', 1);
-        $month = $sum($now->startOfMonth(), $now->startOfMonth()->addMonth(), true);
-        $comparison = $month['temperature_breakdown'];
-        unset($month['temperature_breakdown']);
-        return ['settings' => CoolingSetting::current(), 'server_now' => $now->toIso8601String(),
-            'sessions' => $completed->values(),
-            'active' => $active ? $active->toArray() + ['live_estimate' => $this->estimator->calculate(
-                array_replace($this->inputFor($active), ['ended_at' => $now]), $active->assumptions)] : null,
-            'today' => $sum($now->startOfDay(), $now->startOfDay()->addDay()),
-            'month' => $month, 'temperature_comparison' => $comparison, 'week' => $week];
+        [$month, $comparison] = $sum($monthStart, $monthEnd, true);
+
+        return ['today' => $dayTotal, 'month' => $month, 'temperature_comparison' => $comparison, 'week' => $week];
     }
+
+    public function history(Request $request)
+    {
+        $filters = $request->validate([
+            'month' => ['bail', 'nullable', 'string', 'size:7', 'date_format:Y-m', 'not_regex:/^0000-/'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:2147483647'],
+        ]);
+        $query = CoolingSession::whereNotNull('ended_at');
+        if (isset($filters['month'])) {
+            $start = CarbonImmutable::parse($filters['month'].'-01', 'Asia/Manila');
+            $query->where('started_at', '>=', $start)->where('started_at', '<', $start->addMonth());
+        }
+
+        // Let each database extract its JSON numbers and sum the matching rows in SQL.
+        $grammar = $query->getQuery()->getGrammar();
+        $energy = $grammar->wrap('estimate->kwh');
+        $cost = $grammar->wrap('estimate->cost');
+        $totals = (clone $query)->toBase()
+            ->selectRaw("COUNT(*) AS total, SUM(CAST($energy AS DOUBLE PRECISION)) AS kwh, SUM(CAST($cost AS DOUBLE PRECISION)) AS cost")
+            ->first();
+        $count = (int) $totals->total;
+        $pages = max(1, (int) ceil($count / self::SESSIONS_PER_PAGE));
+        $page = min((int) ($filters['page'] ?? 1), $pages);
+
+        return response()->json([
+            'sessions' => $query->orderByDesc('started_at')->orderByDesc('id')
+                ->forPage($page, self::SESSIONS_PER_PAGE)->get(),
+            'page' => $page,
+            'pages' => $pages,
+            'total' => $count,
+            'kwh' => (float) $totals->kwh,
+            'cost' => (float) $totals->cost,
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function session(string $id)
+    {
+        $key = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        abort_if($key === false, 404);
+        $session = CoolingSession::whereNotNull('ended_at')->findOrFail($key);
+
+        return response()->json($session)->header('Cache-Control', 'private, no-store');
+    }
+
     private function journalWrite(callable $action) {
         return DB::transaction(function () use ($action) {
             // One AC has one timeline. Serialize edits from different household members.
@@ -76,6 +166,12 @@ class CoolingController extends Controller {
             return $action();
         });
     }
+
+    private function markHistoryChanged(): void
+    {
+        CoolingSetting::whereKey(1)->increment('history_revision');
+    }
+
     private function details(Request $r): array {
         return $r->validate(['temperature' => ['required', 'integer', 'between:16,30'],
             'room_heat' => ['required', Rule::in(['comfortable', 'warm', 'hot'])],
@@ -201,11 +297,14 @@ class CoolingController extends Controller {
         return $this->journalWrite(function () use ($data, $r) {
             $settings = $this->previews->assumptions($r, $data);
             $this->rejectOverlap($data['started_at'], $data['ended_at']);
-            return response()->json(CoolingSession::create($data + [
+            $session = CoolingSession::create($data + [
                 'logged_by_name' => $this->memberName($r),
                 'assumptions' => $settings,
                 'estimate' => $this->estimator->calculate($data, $settings),
-            ]), 201);
+            ]);
+            $this->markHistoryChanged();
+
+            return response()->json($session, 201);
         });
     }
     public function update(Request $r, CoolingSession $session) {
@@ -217,6 +316,8 @@ class CoolingController extends Controller {
             $settings = $this->previews->assumptions($r, $data, $session);
             $this->rejectOverlap($data['started_at'], $data['ended_at'], $session->id);
             $session->update($data + ['assumptions' => $settings, 'estimate' => $this->estimator->calculate($data, $settings)]);
+            $this->markHistoryChanged();
+
             return response()->json($session->fresh());
         });
     }
@@ -314,6 +415,8 @@ class CoolingController extends Controller {
         $input = array_replace($this->inputFor($session), $times);
         $session->update($times + ['active_slot' => null, 'stopped_by_name' => $this->memberName($r),
             'estimate' => $this->estimator->calculate($input, $session->assumptions)]);
+        $this->markHistoryChanged();
+
         return response()->json($session->fresh());
         });
     }
@@ -330,6 +433,10 @@ class CoolingController extends Controller {
             $current = CoolingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             $this->previews->requireRevision($request, $current);
             $current->delete();
+            if ($current->ended_at !== null) {
+                $this->markHistoryChanged();
+            }
+
             return response()->noContent();
         });
     }
