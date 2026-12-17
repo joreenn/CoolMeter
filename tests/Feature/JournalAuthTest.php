@@ -67,9 +67,11 @@ class JournalAuthTest extends TestCase
         $this->assertGuest();
         $this->post('/login', ['email' => $owner->email, 'password' => 'test-password-12345'])->assertRedirect('/');
         $this->assertAuthenticatedAs($owner);
-        $this->get('/')->assertOk()->assertSee('Sign out');
-        $this->post('/logout')->assertRedirect('/login');
+        $this->get('/')->assertOk()->assertSee('Sign out')->assertSee('data-draft-owner="'.$owner->id.'"', false);
+        $this->post('/logout')->assertRedirect('/login')->assertSessionHas('clear_manual_draft', true);
         $this->assertGuest();
+        $this->get('/login')->assertOk()->assertSee("sessionStorage.removeItem('coolmeter-manual-draft')", false);
+        $this->get('/login')->assertOk()->assertDontSee('coolmeter-manual-draft');
         $this->getJson('/api/state')->assertUnauthorized();
     }
 

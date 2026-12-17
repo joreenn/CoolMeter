@@ -21,30 +21,63 @@ let rateHistoryRequest = 0;
 let temperatureSessionId, stopSessionId, ecoSessionId, editRevision, ecoRevision, deleteRevision;
 let editStale=false, ecoRecord=null, conflictTarget=null;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const draftKey = 'coolmeter-manual-draft';
+const draftOwner = $('session-form').dataset.draftOwner;
+let manualEcoRows = [];
 
-async function api(path, method='GET', body) {
-    let response;
-    for(let attempt=0;attempt<(method==='GET'?2:1);attempt++) {
-        const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),20000);
+async function api(path, method = 'GET', body) {
+    const attempts = method === 'GET' ? 2 : 1;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+        const canRetry = attempt < attempts;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 20000);
         try {
-            response=await fetch('/api/'+path, {method, credentials:'same-origin', cache:'no-store', signal:controller.signal, headers:{'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN':csrf}, body:body===undefined?undefined:JSON.stringify(body)});
-            if(method==='GET'&&attempt===0&&[502,503,504].includes(response.status)) {await new Promise(resolve=>setTimeout(resolve,500));continue;}
-            break;
-        } catch(error) {
-            if(method==='GET'&&attempt===0) {await new Promise(resolve=>setTimeout(resolve,500));continue;}
-            throw new Error(method==='GET'?'Connection interrupted. Check your internet connection and tap Retry.':'Connection interrupted. Refresh to check whether your change was saved before trying again.');
-        } finally {clearTimeout(timeout);}
+            const response = await fetch('/api/' + path, {
+                method, credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+                headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+                body: body === undefined ? undefined : JSON.stringify(body),
+            });
+            if (!canRetry || ![502, 503, 504].includes(response.status)) {
+                // Await the body here so the timeout covers more than the response headers.
+                return await readApiResponse(response);
+            }
+        } catch (error) {
+            if (!controller.signal.aborted && !['AbortError', 'TypeError'].includes(error.name)) throw error;
+            if (!canRetry) {
+                throw new Error(method === 'GET'
+                    ? 'Connection interrupted. Check your internet connection and tap Retry.'
+                    : 'Connection interrupted. Refresh to check whether your change was saved before trying again.');
+            }
+        } finally {
+            clearTimeout(timeout);
+            controller.abort();
+        }
+        await new Promise(resolve => setTimeout(resolve, 500));
     }
-    if (response.status===204) return null;
-    if(response.status===401){window.location.assign('/login');throw new Error('Please sign in to your journal.');}
-    if(response.redirected||!response.headers.get('content-type')?.includes('application/json')) throw new Error('Your sign-in may have expired. Reload the app to sign in again.');
-    let data; try { data=await response.json(); } catch { throw new Error('The server returned an unexpected response. Reload the app and try again.'); }
+}
+
+async function readApiResponse(response) {
+    if (response.status === 204) return null;
+    if (response.status === 401) {
+        window.location.assign('/login');
+        throw new Error('Please sign in to your journal.');
+    }
+    if (response.status === 419) throw new Error('Your page session expired. Reload the app before saving.');
+    if (response.redirected || !response.headers.get('content-type')?.includes('application/json')) {
+        throw new Error('Your sign-in may have expired. Reload the app to sign in again.');
+    }
+    let data;
+    try {
+        data = await response.json();
+    } catch (error) {
+        if (error.name !== 'SyntaxError') throw error;
+        throw new Error('The server returned an unexpected response. Reload the app and try again.');
+    }
     if (!response.ok) {
-        if(response.status===401){window.location.assign('/login');throw new Error('Please sign in to your journal.');}
-        if(response.status===419) throw new Error('Your page session expired. Reload the app before saving.');
-        const error=new Error(data.errors ? Object.values(data.errors).flat().join(' ') : data.message || 'Something went wrong. Please try again.');
-        error.status=response.status;
-        error.conflicts=data.conflicts;
+        const error = new Error(data?.errors ? Object.values(data.errors).flat().join(' ')
+            : data?.message || 'Something went wrong. Please try again.');
+        error.status = response.status;
+        error.conflicts = data?.conflicts;
         throw error;
     }
     return data;
@@ -127,10 +160,9 @@ function ecoEnabled(session) {
     for(const change of ecoChanges(session)) if(eventDate(change.at)<=now()) enabled=change.enabled;
     return enabled;
 }
+const legacyTemperatureText = 'This session keeps its saved calculation: temperature changes are recorded, but do not change its assumed power. Its saved electricity rate and power assumptions stay preserved.';
 function legacyTemperatureNote(session) {
-    return session && Number(session.assumptions?.temperature_percent_per_degree ?? 0)===0
-        ? 'This session keeps its saved calculation: temperature changes are recorded, but do not change its assumed power. Its saved electricity rate and power assumptions stay preserved.'
-        : '';
+    return session && Number(session.assumptions?.temperature_percent_per_degree ?? 0) === 0 ? legacyTemperatureText : '';
 }
 function refreshDateBounds() {
     const latest=toInput(now());
@@ -169,7 +201,7 @@ function addTemperatureRow(change = null) {
     const row = $('temperature-change-row').content.firstElementChild.cloneNode(true);
     row.querySelector('[data-change-temperature]').value = change?.temperature ?? $('temperature').value;
     const time = row.querySelector('[data-change-time]');
-    if (change) time.value = toInput(change.at);
+    if (change) time.value = change.at;
     container.append(row);
     refreshDateBounds();
     if (!change) time.focus();
@@ -199,6 +231,8 @@ function setMode(next) {
     for (const input of $('manual-temperature-changes').querySelectorAll('input')) {
         input.disabled = mode !== 'manual';
     }
+    $('cancel-edit').textContent = editId ? 'Cancel edit' : 'Discard draft';
+    $('cancel-edit').hidden = mode !== 'manual';
     $('session-submit').innerHTML=icon(mode==='live'?'play':'arrow')+(mode==='live'?'Start session':editId?'Review changes':'Continue');
     $('session-submit').disabled=!state || editStale || (mode==='live' && !!state.active);
     $('mode-hint').textContent='';$('mode-hint').hidden=true;
@@ -208,6 +242,7 @@ function setMode(next) {
 }
 function resetForm(savedRecord = null) {
     editId=null; editRevision=null; editStale=false; conflictTarget=null; pending=null; $('session-form').reset();
+    manualEcoRows = [];
     $('edit-conflict').hidden=true;$('legacy-calculation-note').hidden=true;
     document.querySelectorAll('[data-review-latest]').forEach(control=>control.hidden=true);
     $('review-estimate').hidden=true;
@@ -224,6 +259,73 @@ function resetForm(savedRecord = null) {
     $('log-heading').textContent='Cooling session'; $('cancel-edit').hidden=true; $('mode-live').disabled=false; $('mode-manual').disabled=false;
     setMode('live');
 }
+function saveManualDraft() {
+    if (mode !== 'manual') return;
+    const fields = Object.fromEntries(new FormData($('session-form')));
+    const temperatureRows = [...$('manual-temperature-changes').children].map(row => ({
+        at: row.querySelector('[data-change-time]').value,
+        temperature: row.querySelector('[data-change-temperature]').value,
+    }));
+    const edit = editId ? {
+        id: editId,
+        revision: editRevision,
+        legacyCalculation: !$('legacy-calculation-note').hidden,
+    } : null;
+    try {
+        sessionStorage.setItem(draftKey, JSON.stringify({
+            owner: draftOwner, fields, temperatureRows, ecoRows: manualEcoRows, edit,
+        }));
+    } catch {
+        // The form remains usable if the browser blocks tab storage.
+    }
+}
+
+function clearManualDraft() {
+    try { sessionStorage.removeItem(draftKey); } catch {}
+}
+
+function fillManualForm({fields, temperatureRows, ecoRows, edit}) {
+    editId = edit?.id ?? null;
+    editRevision = edit?.revision ?? null;
+    editStale = false;
+    conflictTarget = null;
+    pending = null;
+    manualEcoRows = ecoRows;
+    $('edit-conflict').hidden = true;
+    $('review-estimate').hidden = true;
+    document.querySelectorAll('[data-review-latest]').forEach(control => control.hidden = true);
+    $('mode-live').disabled = !!editId;
+    $('log-heading').textContent = editId ? 'Edit cooling session' : 'Cooling session';
+    setMode('manual');
+    $('started-at').value = fields.started_at;
+    $('ended-at').value = fields.ended_at;
+    setTemperature(fields.temperature);
+    $('session-form').elements.room_heat.value = fields.room_heat;
+    $('fan').value = fields.fan;
+    $('notes').value = fields.notes ?? '';
+    $('manual-temperature-changes').replaceChildren();
+    for (const change of temperatureRows) addTemperatureRow(change);
+    $('mode-hint').textContent = editId ? 'This session keeps its original rate and assumptions.' : '';
+    $('mode-hint').hidden = !editId;
+    const note = edit?.legacyCalculation ? legacyTemperatureText : '';
+    $('legacy-calculation-note').textContent = note;
+    $('legacy-calculation-note').hidden = !note;
+    refreshDateBounds();
+}
+
+function restoreManualDraft() {
+    try {
+        const draft = JSON.parse(sessionStorage.getItem(draftKey));
+        if (!draft) return false;
+        if (draft.owner === draftOwner && draft.fields && Array.isArray(draft.temperatureRows) && Array.isArray(draft.ecoRows)) {
+            fillManualForm(draft);
+            return true;
+        }
+    } catch {}
+    clearManualDraft();
+    return false;
+}
+
 function applyState(data) {
     const previous = state;
     state = { ...state, ...data };
@@ -243,7 +345,11 @@ function applyState(data) {
         loadHistory();
         if ($('recently-deleted').open) loadDeletedSessions();
     }
-    if(initialLoad) { resetForm(); initialLoad=false; }
+    if (initialLoad) {
+        resetForm();
+        if (restoreManualDraft()) toast('Draft restored in Enter times.');
+        initialLoad = false;
+    }
     sessionConfirmation = '';
     hideRefreshError();
 }
@@ -592,12 +698,11 @@ function openEco(context) {
         if(!state.active) return;
         ecoRecord=state.active;ecoSessionId=ecoRecord.id;ecoRevision=ecoRecord.revision;
     }
-    const record=context==='live'?ecoRecord:pending;
     const start=context==='live'?new Date(ecoRecord.started_at):fromInput(pending.started_at);
     const end=context==='live'?now():fromInput(pending.ended_at);
+    const changes = context === 'live' ? ecoChanges(ecoRecord) : manualEcoRows;
     $('eco-timeline-rows').replaceChildren();
-    for(const change of ecoChanges(record)) addEcoRow(change);
-    if(!ecoChanges(record).length && context==='live') addEcoRow({at:toInput(end),enabled:true});
+    for (const change of changes) addEcoRow(change);
     $('eco-help').textContent=`Choose times from ${dateLabel(start)} ${timeLabel(start)} to ${context==='live'?'now':dateLabel(end)+' '+timeLabel(end)}. All times are Philippine time.`;
     $('eco-current').textContent=context==='live'?`Currently recorded: Eco ${ecoEnabled(ecoRecord)?'on':'off'}. Save the times you actually changed it on your AC.`:'Start with Eco off. Record every time you turned it on or off.';
     $('no-eco').hidden=context==='live';
@@ -612,9 +717,29 @@ function ecoShortcutTime() {
     return tenMinutesLater < fromInput(pending.ended_at) ? toInput(tenMinutesLater) : null;
 }
 
+function ecoRowsFromForm() {
+    return [...$('eco-timeline-rows').children].map(row => ({
+        at: row.querySelector('[data-eco-time]').value,
+        enabled: row.querySelector('[data-eco-enabled]').value === 'true',
+    }));
+}
+
+function saveManualEcoDraft() {
+    if (ecoContext !== 'manual') return;
+    manualEcoRows = ecoRowsFromForm();
+    saveManualDraft();
+}
+
 function refreshEcoActions() {
+    const count = $('eco-timeline-rows').children.length;
     $('eco-after-ten').hidden = !ecoShortcutTime();
-    $('clear-eco-changes').hidden = $('eco-timeline-rows').children.length === 0;
+    $('clear-eco-changes').hidden = count === 0;
+    $('eco-now').hidden = ecoContext !== 'live' || count >= 100;
+    if (!$('eco-now').hidden) {
+        const latest = ecoRowsFromForm().reduce((latest, change) =>
+            change.at && (!latest || change.at >= latest.at) ? change : latest, null);
+        $('eco-now').textContent = latest?.enabled ? 'Turn Eco off now' : 'Turn Eco on now';
+    }
 }
 
 function addEcoRow(change=null) {
@@ -624,7 +749,9 @@ function addEcoRow(change=null) {
     const last=container.lastElementChild?.querySelector('[data-eco-enabled]').value==='true';
     row.querySelector('[data-eco-enabled]').value=String(change?.enabled ?? !last);
     const end=ecoContext==='live'?now():fromInput(pending.ended_at);
-    row.querySelector('[data-eco-time]').value=change?toInput(eventDate(change.at)):toInput(new Date(end.getTime()-(ecoContext==='manual'?1000:0)));
+    const time = row.querySelector('[data-eco-time]');
+    if (change) time.value = change.at ? toInput(eventDate(change.at)) : '';
+    else time.value = toInput(new Date(end.getTime() - (ecoContext === 'manual' ? 1000 : 0)));
     container.append(row);refreshDateBounds();
     refreshEcoActions();
     if(!change) row.querySelector('[data-eco-time]').focus();
@@ -633,11 +760,11 @@ function addEcoRow(change=null) {
 function readEcoRows() {
     const start=eventDate(ecoContext==='live'?ecoRecord.started_at:pending.started_at);
     const end=ecoContext==='live'?now():fromInput(pending.ended_at);
-    const changes=[...$('eco-timeline-rows').children].map(row=>{
-        const at=row.querySelector('[data-eco-time]').value;
-        if(!at || !Number.isFinite(fromInput(at).getTime())) throw new Error('Enter a valid time for every Eco change, or remove the empty row.');
-        return {at,enabled:row.querySelector('[data-eco-enabled]').value==='true'};
-    }).sort((a,b)=>fromInput(a.at)-fromInput(b.at));
+    const changes = ecoRowsFromForm();
+    if (changes.some(({at}) => !at || !Number.isFinite(fromInput(at).getTime()))) {
+        throw new Error('Enter a valid time for every Eco change, or remove the empty row.');
+    }
+    changes.sort((a, b) => fromInput(a.at) - fromInput(b.at));
     let previous=null;
     for(const change of changes) {
         const time=fromInput(change.at);
@@ -648,6 +775,8 @@ function readEcoRows() {
     return changes;
 }
 async function preview(changes) {
+    manualEcoRows = changes;
+    saveManualDraft();
     const draft={...pending,eco_changes:changes,eco_at:changes.find(change=>change.enabled)?.at ?? null};
     delete draft.preview_token;
     if(editId)draft.revision=editRevision;
@@ -853,7 +982,10 @@ document.addEventListener('click', event=>{
                 catch (error) { if (error.status !== 404) throw error; }
             }
             ['eco-dialog','result-dialog','confirm-dialog','detail-dialog'].forEach(dialog=>$(dialog).close());
-            if(editId===id) resetForm();
+            if (editId === id) {
+                clearManualDraft();
+                resetForm();
+            }
             document.querySelectorAll('[data-review-latest]').forEach(control=>control.hidden=true);
             if(record) openDetail(record);
             else if(state.active?.id===id) {
@@ -897,30 +1029,83 @@ document.addEventListener('click', event=>{
     if(action==='stop'||action==='forgot-stop') openStopDialog(action==='forgot-stop');
     if(action==='discard-live') confirmDelete(state.active.id,true);
 });
-$('mode-live').onclick=()=>{if(!editId)setMode('live');};$('mode-manual').onclick=()=>setMode('manual');
-$('temp-minus').onclick=()=>setTemperature(Number($('temperature').value)-1);$('temp-plus').onclick=()=>setTemperature(Number($('temperature').value)+1);
-$('cancel-edit').onclick=()=>resetForm();
+$('mode-live').onclick = () => {
+    if (!editId && mode !== 'live') {
+        saveManualDraft();
+        setMode('live');
+    }
+};
+$('mode-manual').onclick = () => {
+    if (mode !== 'manual' && !restoreManualDraft()) {
+        setMode('manual');
+        saveManualDraft();
+    }
+};
+for (const [id, delta] of [['temp-minus', -1], ['temp-plus', 1]]) {
+    $(id).onclick = () => {
+        setTemperature(Number($('temperature').value) + delta);
+        saveManualDraft();
+    };
+}
+$('cancel-edit').onclick = () => {
+    clearManualDraft();
+    resetForm();
+};
 $('use-last-settings').onclick = () => {
     copyLastSettings();
+    saveManualDraft();
     toast('Previous temperature, fan speed, and room condition filled in.');
 };
-$('add-temperature-change').onclick = () => addTemperatureRow();
-$('manual-temperature-changes').onclick = event => {
-    event.target.closest('[data-remove-temperature-change]')?.closest('.temperature-change-row').remove();
+$('session-form').addEventListener('input', saveManualDraft);
+$('add-temperature-change').onclick = () => {
+    addTemperatureRow();
+    saveManualDraft();
 };
-$('add-eco-change').onclick=()=>addEcoRow();
+$('manual-temperature-changes').onclick = event => {
+    const remove = event.target.closest('[data-remove-temperature-change]');
+    if (!remove) return;
+    remove.closest('.temperature-change-row').remove();
+    saveManualDraft();
+};
+$('add-eco-change').onclick = () => {
+    addEcoRow();
+    saveManualEcoDraft();
+};
 $('eco-after-ten').onclick = () => {
     const at = ecoShortcutTime();
-    if (at) addEcoRow({at, enabled: true}).querySelector('[data-eco-time]').focus();
+    if (!at) return;
+    addEcoRow({at, enabled: true}).querySelector('[data-eco-time]').focus();
+    saveManualEcoDraft();
 };
-$('eco-timeline-rows').onclick = event => {
-    event.target.closest('[data-remove-eco-change]')?.closest('.eco-change-row').remove();
+$('eco-now').onclick = () => {
+    errorAt('eco-error');
+    try {
+        const last = readEcoRows().at(-1);
+        const at = toInput(now());
+        if (last && fromInput(last.at) >= fromInput(at)) {
+            throw new Error('An Eco change already uses this second. Try again in a moment.');
+        }
+        addEcoRow({at, enabled: !last?.enabled})?.querySelector('[data-eco-time]').focus();
+    } catch (error) {
+        errorAt('eco-error', error.message);
+    }
+};
+$('eco-timeline-rows').addEventListener('input', () => {
     refreshEcoActions();
+    saveManualEcoDraft();
+});
+$('eco-timeline-rows').onclick = event => {
+    const remove = event.target.closest('[data-remove-eco-change]');
+    if (!remove) return;
+    remove.closest('.eco-change-row').remove();
+    refreshEcoActions();
+    saveManualEcoDraft();
 };
 $('clear-eco-changes').onclick = () => {
     $('eco-timeline-rows').replaceChildren();
     errorAt('eco-error');
     refreshEcoActions();
+    saveManualEcoDraft();
 };
 $('temperature-time-choice').onchange = () => {
     const earlier = $('temperature-time-choice').value === 'earlier';
@@ -965,11 +1150,9 @@ $('session-form').onsubmit=event=>{
                 if (time <= previous || time >= end) throw new Error('Use a different time for each change, between the start and end.');
                 previous = time;
             }
-            const existing=pending;
-            pending=data;
-            if(existing && Array.isArray(existing.eco_changes)) pending.eco_changes=existing.eco_changes;
-            else if(editId) pending.eco_changes=ecoChanges(selectedRecord);
-            if(editId) pending.revision=editRevision;
+            pending = data;
+            if (editId) pending.revision = editRevision;
+            saveManualDraft();
             errorAt('session-error');
             openEco('manual');
         } catch (error) {
@@ -990,30 +1173,34 @@ $('eco-form').onsubmit=event=>{
         else await preview(changes);
     },'eco-error');
 };
-$('no-eco').onclick=()=>busy($('no-eco'),()=>preview([]),'eco-error');
+$('no-eco').onclick = () => busy($('no-eco'), () => {
+    $('eco-timeline-rows').replaceChildren();
+    refreshEcoActions();
+    return preview([]);
+}, 'eco-error');
 $('review-estimate').onclick=()=>{$('result-dialog').close();openEco('manual');};
 $('save-session').onclick=()=>busy($('save-session'),async()=>{
     const heading = editId ? 'Session changes saved' : 'Session saved';
     const record = await api(editId ? 'sessions/' + editId : 'sessions', editId ? 'PUT' : 'POST', pending);
+    clearManualDraft();
     $('result-dialog').close();
     resetForm(record);
     openDetail(record, heading);
     refreshAfterSessionWrite(heading);
 },'result-error');
-$('edit-session').onclick=()=>{
-    const s=selectedRecord;editId=s.id;editRevision=s.revision;editStale=false;pending=null;
-    $('edit-conflict').hidden=true;document.querySelectorAll('[data-review-latest]').forEach(control=>control.hidden=true);
-    changePage('overview');$('detail-dialog').close();setMode('manual');
-    $('mode-live').disabled=true;$('log-heading').textContent='Edit cooling session';$('cancel-edit').hidden=false;
-    $('started-at').value=toInput(s.started_at);$('ended-at').value=toInput(s.ended_at);setTemperature(s.temperature);
-    $('manual-temperature-changes').replaceChildren();
-    for (const change of s.temperature_changes ?? []) addTemperatureRow(change);
-    $('session-form').querySelector(`input[name="room_heat"][value="${s.room_heat}"]`).checked=true;
-    $('fan').value=s.fan;$('notes').value=s.notes||'';renderACPreview();$('log-card').scrollIntoView({behavior:'smooth',block:'center'});
-    $('mode-hint').textContent='This session keeps its original rate and assumptions.';$('mode-hint').hidden=false;
-    const note=legacyTemperatureNote(s);
-    $('legacy-calculation-note').textContent=note;$('legacy-calculation-note').hidden=!note;
-    refreshDateBounds();
+$('edit-session').onclick = () => {
+    const session = selectedRecord;
+    changePage('overview');
+    $('detail-dialog').close();
+    const localTime = change => ({ ...change, at: toInput(eventDate(change.at)) });
+    fillManualForm({
+        fields: { ...session, started_at: toInput(session.started_at), ended_at: toInput(session.ended_at) },
+        temperatureRows: (session.temperature_changes ?? []).map(localTime),
+        ecoRows: ecoChanges(session).map(localTime),
+        edit: { id: session.id, revision: session.revision, legacyCalculation: !!legacyTemperatureNote(session) },
+    });
+    saveManualDraft();
+    $('log-card').scrollIntoView({behavior: 'smooth', block: 'center'});
 };
 function confirmDelete(id,live=false) {
     deleteTarget=id;
@@ -1032,7 +1219,10 @@ $('confirm-delete').onclick=()=>busy($('confirm-delete'),async()=>{
     $('confirm-dialog').close();
     $('detail-dialog').close();
     if (state.active?.id === id) setRunningSession(null);
-    if (editId === id) resetForm();
+    if (editId === id) {
+        clearManualDraft();
+        resetForm();
+    }
     const confirmation = discardTimer ? 'Timer discarded' : 'Moved to Recently Deleted';
     toast(confirmation + '.');
     refreshAfterSessionWrite(confirmation);

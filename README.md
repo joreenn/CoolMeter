@@ -14,7 +14,8 @@ CoolMeter estimates the electricity used by an **LG LA100ENT 1 HP inverter windo
 - Prefill the latest completed session's final temperature, fan speed, and room condition.
 - Manual entry with dates for overnight sessions and correction of forgotten timers.
 - Room warmth, target temperature, fan speed, and session notes.
-- An Eco history popup with multiple on/off changes. Manual entries start with Eco off and offer an optional 10-minute shortcut.
+- An Eco history popup with multiple on/off changes. Manual entries offer an optional 10-minute shortcut. Running timers offer an explicit button to record an Eco change at the current time.
+- Unfinished manual entries and edits resume in the same browser tab after reload or signing back into the same account.
 - Estimated session kWh and peso cost, with an illustrative scenario range.
 - Daily/monthly totals and an interactive seven-day chart with kWh/peso views, day selection and keyboard navigation, split at Philippine midnight.
 - A monthly peso budget and a current-month comparison of time, estimated kWh, and estimated cost per hour at each temperature.

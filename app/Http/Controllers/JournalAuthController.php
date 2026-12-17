@@ -40,7 +40,7 @@ class JournalAuthController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('login');
+        return redirect()->route('login')->with('clear_manual_draft', true);
     }
 
     private function checkInvite(string $token): void

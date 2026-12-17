@@ -111,6 +111,48 @@ class SessionSafetyTest extends TestCase
         $this->assertNull($session->fresh()->notes);
     }
 
+    public function test_long_saved_timer_can_be_edited_with_its_recorded_duration_and_assumptions(): void
+    {
+        $id = $this->postJson('/api/sessions/start', $this->entry())->assertCreated()->json('id');
+        $this->travelTo(now()->addHour());
+        $this->ecoWithRevision($id, ['eco_changes' => [['at' => now()->format('Y-m-d\TH:i:s'), 'enabled' => true]]])
+            ->assertOk();
+        $this->travelTo(now()->addDays(8)->subHour());
+        $this->postJson('/api/sessions/'.$id.'/stop')->assertOk()->assertJsonPath('estimate.hours', 192);
+        $original = CoolingSession::findOrFail($id);
+        $edit = $this->entry([
+            'started_at' => $original->started_at->format('Y-m-d\TH:i:s'),
+            'ended_at' => $original->ended_at->format('Y-m-d\TH:i:s'),
+            'eco_changes' => [[
+                'at' => $original->eco_at->format('Y-m-d\TH:i:s'),
+                'enabled' => true,
+            ]],
+            'notes' => 'Corrected the note after reviewing this timer.',
+        ]);
+
+        $this->postJson('/api/estimate', $edit)->assertUnprocessable()->assertJsonValidationErrors('ended_at');
+        $this->postJson('/api/sessions', $edit)->assertUnprocessable()->assertJsonValidationErrors('ended_at');
+        $preview = $this->review($edit, $original);
+        $this->assertEqualsWithDelta($original->estimate['kwh'], $preview['kwh'], 0.000001);
+        $this->assertEqualsWithDelta($original->estimate['cost'], $preview['cost'], 0.0001);
+        $saved = $this->putJson('/api/sessions/'.$id, $edit + [
+            'revision' => $original->revision,
+            'preview_token' => $preview['preview_token'],
+        ])->assertOk()->assertJsonPath('notes', $edit['notes']);
+        $this->assertSame($original->estimate, $original->fresh()->estimate);
+        $this->assertSame($original->assumptions, $original->fresh()->assumptions);
+        $this->assertSame($original->eco_changes, $original->fresh()->eco_changes);
+
+        $longer = array_replace($edit, ['started_at' => $original->started_at->subSecond()->format('Y-m-d\TH:i:s')]);
+        $this->postJson('/api/estimate', $longer + ['session_id' => $id, 'revision' => $saved->json('revision')])
+            ->assertUnprocessable()->assertJsonValidationErrors('ended_at');
+        $this->putJson('/api/sessions/'.$id, $longer + ['revision' => $saved->json('revision')])
+            ->assertUnprocessable()->assertJsonValidationErrors('ended_at');
+
+        $shorter = array_replace($edit, ['ended_at' => $original->ended_at->subHour()->format('Y-m-d\TH:i:s')]);
+        $this->updateWithPreview($id, $shorter)->assertOk()->assertJsonPath('estimate.hours', 191);
+    }
+
     public function test_preview_token_rejects_tampering_changed_input_and_missing_review(): void
     {
         $data = $this->entry();

@@ -14,7 +14,7 @@
     <script src="/energy-chart.js?v=20" defer></script>
     <script src="/activity.js?v=20" defer></script>
     <script src="/climate.js?v=20" defer></script>
-    <script src="/app.js?v=26" defer></script>
+    <script src="/app.js?v=27" defer></script>
 </head>
 <body class="dashboard-page">
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -73,7 +73,7 @@
             <section class="card log-card" id="log-card">
                 <div class="section-heading"><div><span class="eyebrow green">LG LA100ENT · COOL MODE</span><h2 id="log-heading">Cooling session</h2></div><span class="session-control-status" id="session-control-status" data-running="false">Ready to log</span></div>
                 <div class="segmented" aria-label="Session entry mode"><button id="mode-live" type="button" class="selected"><svg aria-hidden="true" class="icon"><use href="#play"/></svg>Live timer</button><button id="mode-manual" type="button"><svg aria-hidden="true" class="icon"><use href="#clock"/></svg>Enter times</button></div>
-                <form id="session-form">
+                <form id="session-form" data-draft-owner="{{ auth()->id() ?? 'local' }}">
                     <button type="button" id="use-last-settings" class="text-button" hidden>Use last session’s settings</button>
                     <div class="info-box edit-conflict" id="edit-conflict" role="status" hidden><p>Someone else changed this session. Your draft is still here. Review the latest saved session before editing again; this replaces your current draft.</p><button type="button" class="btn btn-white" data-review-latest hidden>Review latest session</button></div>
                     <div id="manual-times" hidden>
@@ -219,6 +219,7 @@
     <form id="eco-form">
         <div id="eco-timeline-rows"></div>
         <div class="eco-history-actions">
+            <button type="button" id="eco-now" class="text-button" hidden>Turn Eco on now</button>
             <button type="button" id="add-eco-change" class="text-button">Add an Eco change</button>
             <button type="button" id="eco-after-ten" class="text-button" hidden>Eco on after 10 minutes</button>
             <button type="button" id="clear-eco-changes" class="text-button" hidden>Clear all Eco changes</button>

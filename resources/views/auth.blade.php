@@ -5,6 +5,9 @@
     <meta name="theme-color" content="#f0f6fb"><meta name="referrer" content="no-referrer">
     <title>{{ $setup ? 'Set up your journal' : 'Sign in' }} · CoolMeter</title>
     <script src="/theme.js?v=20"></script>
+    @if (session('clear_manual_draft'))
+        <script>try { sessionStorage.removeItem('coolmeter-manual-draft'); } catch {}</script>
+    @endif
     <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/app.css?v=20">
     @include('partials.password-field-styles')
 </head>

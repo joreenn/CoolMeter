@@ -244,7 +244,7 @@ class CoolingController extends Controller {
             'fan' => ['required', Rule::in(['low', 'medium', 'high', 'auto'])],
             'notes' => ['nullable', 'string', 'max:1000']]);
     }
-    private function times(Request $r): array {
+    private function times(Request $r, ?CoolingSession $session = null): array {
         $format = 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s';
         $data = $r->validate([
             'started_at' => ['required', $format, 'before_or_equal:now'],
@@ -259,13 +259,21 @@ class CoolingController extends Controller {
             'eco_changes.*.at' => ['required', $format],
             'eco_changes.*.enabled' => ['required', 'boolean'],
         ]);
-        if (CarbonImmutable::parse($data['ended_at'])->timestamp - CarbonImmutable::parse($data['started_at'])->timestamp > 7 * 86400) {
-            throw ValidationException::withMessages(['ended_at' => 'A manual session can be at most 7 days long.']);
+        $start = CarbonImmutable::parse($data['started_at'], 'Asia/Manila');
+        $end = CarbonImmutable::parse($data['ended_at'], 'Asia/Manila');
+        $manualLimit = 7 * 86400;
+        $savedDuration = $session?->ended_at
+            ? $session->ended_at->timestamp - $session->started_at->timestamp
+            : 0;
+        if ($end->timestamp - $start->timestamp > max($manualLimit, $savedDuration)) {
+            throw ValidationException::withMessages([
+                'ended_at' => $savedDuration > $manualLimit
+                    ? 'Keep or shorten the duration of this saved session.'
+                    : 'A manual session can be at most 7 days long.',
+            ]);
         }
         if (isset($data['temperature_changes'])) {
-            $data['temperature_changes'] = $this->timeline(
-                $data['temperature_changes'], CarbonImmutable::parse($data['started_at']), CarbonImmutable::parse($data['ended_at'])
-            );
+            $data['temperature_changes'] = $this->timeline($data['temperature_changes'], $start, $end);
         }
         return $data;
     }
@@ -297,7 +305,7 @@ class CoolingController extends Controller {
     }
     private function completedInput(Request $request, ?CoolingSession $session = null): array
     {
-        $data = $this->details($request) + $this->times($request);
+        $data = $this->details($request) + $this->times($request, $session);
         if (!array_key_exists('temperature_changes', $data)) {
             $data['temperature_changes'] = $this->timeline(
                 $session?->temperature_changes ?? [], CarbonImmutable::parse($data['started_at']), CarbonImmutable::parse($data['ended_at'])
