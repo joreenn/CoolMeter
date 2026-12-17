@@ -14,6 +14,7 @@ const duration = (hours) => {const minutes=Math.round(hours*60);return `${Math.f
 let state, mode='live', editId=null, pending=null, selectedRecord=null, ecoContext='manual', clockOffset=0, deleteTarget=null;
 let toastTimeout, initialLoad=true, loadPromise=null, lastLoadedAt=0, household=null;
 let historyView = null, historyPage = 1, historyRequest = 0;
+let sessionWriteSequence = 0, sessionConfirmation = '';
 let temperatureSessionId, stopSessionId, ecoSessionId, editRevision, ecoRevision, deleteRevision;
 let editStale=false, ecoRecord=null, conflictTarget=null;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -147,8 +148,7 @@ function refreshDateBounds() {
     $('stop-time').max=latest;
 }
 
-function copyLastSettings() {
-    const previous = state?.sessions[0];
+function copyLastSettings(previous = state?.sessions[0]) {
     if (!previous) return;
     $('fan').value = previous.fan;
     $('session-form').querySelectorAll('[name="room_heat"]').forEach(option => {
@@ -200,14 +200,18 @@ function setMode(next) {
     refreshDateBounds();
     renderACPreview();
 }
-function resetForm() {
+function resetForm(savedRecord = null) {
     editId=null; editRevision=null; editStale=false; conflictTarget=null; pending=null; $('session-form').reset();
     $('edit-conflict').hidden=true;$('legacy-calculation-note').hidden=true;
     document.querySelectorAll('[data-review-latest]').forEach(control=>control.hidden=true);
     $('review-estimate').hidden=true;
     $('manual-temperature-changes').replaceChildren();
     setTemperature(state?.active ? currentTarget(state.active) : 26);
-    copyLastSettings();
+    const latest = savedRecord
+        ? [savedRecord, ...state.sessions.filter(record => record.id !== savedRecord.id)]
+            .sort((a, b) => new Date(b.started_at) - new Date(a.started_at) || b.id - a.id)[0]
+        : state?.sessions[0];
+    copyLastSettings(latest);
     if (state?.active) setTemperature(currentTarget(state.active));
     $('started-at').value=toInput(new Date(now().getTime()-3600000)); $('ended-at').value=toInput(now());
     $('started-at').max=toInput(now()); $('ended-at').max=toInput(now());
@@ -229,14 +233,40 @@ function applyState(data) {
         loadHistory();
     }
     if(initialLoad) { resetForm(); initialLoad=false; }
-    $('load-error').hidden=true;
+    sessionConfirmation = '';
+    hideRefreshError();
 }
+
+function hideRefreshError() {
+    $('load-error').hidden = true;
+    $('detail-refresh-error').hidden = true;
+}
+
+function showRefreshError(error) {
+    const retryMessage = 'The journal could not refresh. ' + error.message;
+    $('load-error-text').textContent = sessionConfirmation
+        ? sessionConfirmation + '. ' + retryMessage
+        : (state ? 'Showing the last loaded sessions. ' : '') + error.message;
+    $('load-error').hidden = false;
+    if (sessionConfirmation) {
+        $('detail-refresh-text').textContent = retryMessage;
+        $('detail-refresh-error').hidden = false;
+    }
+}
+
 async function load() {
     if(loadPromise) return loadPromise;
+    const readSequence = sessionWriteSequence;
     loadPromise=(async()=>{
         const path = state?.summary_key ? 'state?summary=' + encodeURIComponent(state.summary_key) : 'state';
-        try {applyState(await api(path));}
-        catch(error) {$('load-error-text').textContent=(state?'Showing the last loaded sessions. ':'')+error.message;$('load-error').hidden=false;throw error;}
+        try {
+            const data = await api(path);
+            // An older read cannot replace a confirmed timer change.
+            if (readSequence === sessionWriteSequence) applyState(data);
+        } catch (error) {
+            if (readSequence === sessionWriteSequence) showRefreshError(error);
+            throw error;
+        }
     })();
     try {await loadPromise;} finally {loadPromise=null;}
 }
@@ -244,6 +274,18 @@ async function refreshAfterWrite() {
     // A refresh already running may have read the journal before this write.
     if(loadPromise)await loadPromise.catch(()=>{});
     await load();
+}
+
+function refreshAfterSessionWrite(confirmation) {
+    sessionWriteSequence++;
+    sessionConfirmation = confirmation;
+    hideRefreshError();
+    refreshAfterWrite().catch(() => {});
+}
+
+function setRunningSession(record) {
+    state.active = record;
+    render({ summaryChanged: false, budgetChanged: false });
 }
 function render({ summaryChanged = true, activeChanged = true, budgetChanged = true } = {}) {
     if (summaryChanged) {
@@ -437,8 +479,9 @@ function sessionAdditions(estimate, record, settings) {
     return `${attribution}${ecoHistory}<section class="temperature-results"><h3>Temperature and estimated use</h3>${history}
         ${totals ? `<ul>${totals}</ul>` : ''}<p class="field-help">${explanation}</p></section>${preserved}`;
 }
-function openDetail(record) {
+function openDetail(record, heading = 'Session details') {
     selectedRecord=record;
+    $('detail-heading').textContent = heading;
     $('detail-content').innerHTML=resultMarkup(record.estimate,record,record.assumptions)
         + sessionAdditions(record.estimate, record, record.assumptions);
     showDialog('detail-dialog');
@@ -739,20 +782,27 @@ $('temperature-time-choice').onchange = () => {
 $('temperature-form').onsubmit = event => {
     event.preventDefault();
     busy(event.submitter, async () => {
-        await api(`sessions/${temperatureSessionId}/temperature`, 'POST', {
+        const record = await api('sessions/' + temperatureSessionId + '/temperature', 'POST', {
             temperature: Number($('live-target-temperature').value),
             at: $('temperature-time-choice').value === 'earlier' ? $('temperature-time').value : null,
         });
         $('temperature-dialog').close();
-        await refreshAfterWrite();
+        if (state.active?.id === record.id) setRunningSession(record);
         toast('Temperature change saved.');
+        refreshAfterSessionWrite('Temperature change saved');
     }, 'temperature-error');
 };
 $('session-form').onsubmit=event=>{
     event.preventDefault(); if(!state) return;
     const data=Object.fromEntries(new FormData(event.currentTarget));
     data.temperature=Number(data.temperature);
-    if(mode==='live') busy($('session-submit'),async()=>{await api('sessions/start','POST',data);await refreshAfterWrite();toast('Session started. Enjoy the cool.');$('active-session').scrollIntoView({behavior:'smooth',block:'center'});},'session-error');
+    if(mode==='live') busy($('session-submit'),async()=>{
+        const record = await api('sessions/start', 'POST', data);
+        if (!state.active || state.active.id === record.id) setRunningSession(record);
+        toast('Session started.');
+        $('active-session').scrollIntoView({behavior:'smooth',block:'center'});
+        refreshAfterSessionWrite('Session started');
+    },'session-error');
     else {
         try {
             data.temperature_changes = readTemperatureRows();
@@ -780,15 +830,25 @@ $('session-form').onsubmit=event=>{
 $('eco-form').onsubmit=event=>{
     event.preventDefault();busy(event.submitter,async()=>{
         const changes=readEcoRows();
-        if(ecoContext==='live'){await api(`sessions/${ecoSessionId}/eco`,'PUT',{eco_changes:changes,revision:ecoRevision});$('eco-dialog').close();await refreshAfterWrite();toast('Eco changes saved.');}
+        if (ecoContext === 'live') {
+            const record = await api('sessions/' + ecoSessionId + '/eco', 'PUT', {eco_changes: changes, revision: ecoRevision});
+            $('eco-dialog').close();
+            if (state.active?.id === record.id) setRunningSession(record);
+            toast('Eco changes saved.');
+            refreshAfterSessionWrite('Eco changes saved');
+        }
         else await preview(changes);
     },'eco-error');
 };
 $('no-eco').onclick=()=>busy($('no-eco'),()=>preview([]),'eco-error');
 $('review-estimate').onclick=()=>{$('result-dialog').close();openEco('manual');};
 $('save-session').onclick=()=>busy($('save-session'),async()=>{
-    const record=await api(editId?`sessions/${editId}`:'sessions',editId?'PUT':'POST',pending);
-    $('result-dialog').close();await refreshAfterWrite();resetForm();toast('Session saved to your journal.');openDetail(record);
+    const heading = editId ? 'Session changes saved' : 'Session saved';
+    const record = await api(editId ? 'sessions/' + editId : 'sessions', editId ? 'PUT' : 'POST', pending);
+    $('result-dialog').close();
+    resetForm(record);
+    openDetail(record, heading);
+    refreshAfterSessionWrite(heading);
 },'result-error');
 $('edit-session').onclick=()=>{
     const s=selectedRecord;editId=s.id;editRevision=s.revision;editStale=false;pending=null;
@@ -816,8 +876,14 @@ function confirmDelete(id,live=false) {
 }
 $('delete-session').onclick=()=>confirmDelete(selectedRecord.id);
 $('confirm-delete').onclick=()=>busy($('confirm-delete'),async()=>{
-    await api('sessions/'+deleteTarget,'DELETE',{revision:deleteRevision});$('confirm-dialog').close();$('detail-dialog').close();
-    if(editId===deleteTarget) resetForm();await refreshAfterWrite();toast('Session removed.');
+    const id = deleteTarget;
+    await api('sessions/' + id, 'DELETE', {revision: deleteRevision});
+    $('confirm-dialog').close();
+    $('detail-dialog').close();
+    if (state.active?.id === id) setRunningSession(null);
+    if (editId === id) resetForm();
+    toast('Session removed.');
+    refreshAfterSessionWrite('Session removed');
 },'confirm-error');
 $('stop-choice').onchange = () => {
     const earlier = $('stop-choice').value === 'earlier';
@@ -829,7 +895,10 @@ $('stop-choice').onchange = () => {
 $('stop-form').onsubmit=event=>{
     event.preventDefault();busy(event.submitter,async()=>{
         const record=await api(`sessions/${stopSessionId}/stop`,'POST',{ended_at:$('stop-choice').value==='earlier'?$('stop-time').value:null});
-        $('stop-dialog').close();await refreshAfterWrite();toast('Cooling session finished and saved.');openDetail(record);
+        $('stop-dialog').close();
+        if (state.active?.id === record.id) setRunningSession(null);
+        openDetail(record, 'Session saved');
+        refreshAfterSessionWrite('Session saved');
     },'stop-error');
 };
 bindSettingsForm('rate');
@@ -842,7 +911,7 @@ $('clear-filter').onclick = () => {
 $('history-previous').onclick = () => loadHistory(historyView.page - 1, true);
 $('history-next').onclick = () => loadHistory(historyView.page + 1, true);
 $('retry-history').onclick = () => loadHistory();
-$('retry-load').onclick=()=>load().catch(()=>{});
+$('retry-detail-refresh').onclick = $('retry-load').onclick = () => load().catch(() => {});
 if($('invite-form'))$('invite-form').onsubmit=event=>{
     event.preventDefault();busy(event.submitter,async()=>{
         const data=await api('household/invites','POST',{email:$('invite-email').value});
