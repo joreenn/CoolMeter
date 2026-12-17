@@ -14,7 +14,7 @@
     <script src="/energy-chart.js?v=20" defer></script>
     <script src="/activity.js?v=20" defer></script>
     <script src="/climate.js?v=20" defer></script>
-    <script src="/app.js?v=24" defer></script>
+    <script src="/app.js?v=25" defer></script>
 </head>
 <body class="dashboard-page">
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -157,12 +157,17 @@
         <div class="field-grid"><label>Billing period starts<input type="date" name="rate_from" required></label><label>Billing period ends<input type="date" name="rate_until" required></label></div>
         <p class="field-help" id="electricity-rate-help">Enter the overall residential rate from your Davao Light announcement or bill, in pesos per kWh.</p>
         <p class="info-box" id="rate-cost-example" aria-live="polite" aria-atomic="true"></p>
-        <p class="field-help">New sessions use this rate. Completed sessions, running timers, and reviewed estimates keep their saved rate. Estimated kWh is unchanged.</p>
+        <p class="field-help">Sessions use the rate for their Philippine start date. Enter the dates from an older bill to add that period.</p>
         <a class="text-button" href="https://www.davaolight.com/customer-services/faqs-rates" target="_blank" rel="noopener">Check Davao Light rates ↗</a>
         <div class="form-error" id="rate-error" role="alert" hidden></div>
         <button type="button" class="btn btn-white" data-use-saved-settings hidden>Use saved values for these fields</button>
         <p id="rate-message" role="status"></p>
         <button class="btn btn-primary" id="save-rate" type="submit">Save electricity rate<svg class="icon" aria-hidden="true"><use href="#check"/></svg></button>
+        <details id="rate-history">
+            <summary>Billing rate history</summary>
+            <p id="rate-history-status" role="status"></p>
+            <ul id="rate-history-list"></ul>
+        </details>
     </div>
 </form>
 <form id="settings-form" class="power-settings-form"><section class="card"><div class="section-heading"><div><h2>Power assumptions</h2></div><svg aria-hidden="true" class="icon"><use href="#settings"/></svg></div><div class="form-fields"><div class="info-box">Your label confirms 1,030 W normal and 1,250 W maximum. Settled power below is an assumption. Eco and normal start equal because this unit’s Eco savings have not been measured.</div><div class="field-grid"><label>Settled power, normal (W)<input type="number" name="normal_watts" min="50" max="1250" required></label><label>Settled power, Eco (W)<input type="number" name="eco_watts" min="50" max="1250" required></label><label>Warm-room cooldown (min)<input type="number" name="cooldown_minutes" min="0" max="120" required></label><label>Temperature effect (% per °C)<input type="number" name="temperature_percent_per_degree" min="0" max="10" step="0.1" required></label><label>Scenario spread (±%)<input type="number" name="uncertainty_percent" min="10" max="80" required></label></div><p class="field-help">Comfortable: half the cooldown time. Warm: full time. Very hot: 1.5×. Settled power is based on 26°C and adjusts by the chosen percentage per degree. Set it to 0 to turn off the adjustment.</p></div></section><section class="card"><div class="section-heading"><h2>Monthly AC budget</h2></div><label>Target spending (₱)<input id="monthly-budget" name="monthly_budget" type="number" min="0" max="1000000" step="0.01" inputmode="decimal"></label><p class="field-help">Leave blank or enter 0 to turn off the budget. The overview counts completed sessions in the current Philippine calendar month.</p></section>
@@ -200,7 +205,11 @@
     <h2 id="eco-heading">Track Eco on and off</h2><p id="eco-current"></p>
     <form id="eco-form">
         <div id="eco-timeline-rows"></div>
-        <div class="eco-history-actions"><button type="button" id="add-eco-change" class="text-button">Add an Eco change</button><button type="button" id="clear-eco-changes" class="text-button">Clear all Eco changes</button></div>
+        <div class="eco-history-actions">
+            <button type="button" id="add-eco-change" class="text-button">Add an Eco change</button>
+            <button type="button" id="eco-after-ten" class="text-button" hidden>Eco on after 10 minutes</button>
+            <button type="button" id="clear-eco-changes" class="text-button" hidden>Clear all Eco changes</button>
+        </div>
         <p class="field-help" id="eco-help"></p><p class="field-help">Changes apply after saving.</p>
         <div class="form-error" id="eco-error" role="alert" hidden></div><button type="button" class="btn btn-white full-width" data-review-latest hidden>Review latest session</button>
         <button type="submit" id="save-eco-history" class="btn btn-primary full-width">Review estimate</button><button type="button" id="no-eco" class="text-button full-width">I didn’t use Eco mode</button>

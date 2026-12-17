@@ -102,6 +102,7 @@ class EnergyEstimator
         $spread = $settings['uncertainty_percent'] / 100;
         $low = max(0, $kwh * (1 - $spread));
         $high = min($maxWatts / 1000 * $hours, $kwh * (1 + $spread));
+        $lastUsageDate = ($endTime > $startTime ? $end->subSecond() : $start)->toDateString();
 
         return [
             'kwh' => round($kwh, 6),
@@ -114,7 +115,7 @@ class EnergyEstimator
             'cooldown_minutes' => round($coolMinutes, 2),
             'eco_minutes' => round($ecoMinutes, 2),
             'rate' => $rate,
-            'rate_outside_period' => $start->toDateString() < $settings['rate_from'] || $end->toDateString() > $settings['rate_until'],
+            'rate_outside_period' => $start->toDateString() < $settings['rate_from'] || $lastUsageDate > $settings['rate_until'],
             'version' => $settings['version'],
             'temperature_breakdown' => $breakdown,
         ];

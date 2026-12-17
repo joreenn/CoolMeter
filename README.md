@@ -14,7 +14,7 @@ CoolMeter estimates the electricity used by an **LG LA100ENT 1 HP inverter windo
 - Prefill the latest completed session's final temperature, fan speed, and room condition.
 - Manual entry with dates for overnight sessions and correction of forgotten timers.
 - Room warmth, target temperature, fan speed, and session notes.
-- An Eco-history popup for manual and live sessions, with multiple on/off changes and corrections.
+- An Eco history popup with multiple on/off changes. Manual entries start with Eco off and offer an optional 10-minute shortcut.
 - Estimated session kWh and peso cost, with an illustrative scenario range.
 - Daily/monthly totals and an interactive seven-day chart with kWh/peso views, day selection and keyboard navigation, split at Philippine midnight.
 - A monthly peso budget and a current-month comparison of time, estimated kWh, and estimated cost per hour at each temperature.
@@ -111,7 +111,7 @@ The temperature adjustment is a configurable modelling assumption. A meter measu
 
 The reported default rate is **₱13.48/kWh** for **November 11–December 10, 2026**, based on [Mindanao Times' December 2 report of Davao Light's advisory](https://www.mindanaotimes.com.ph/dlpc-november-rate-up-now-p13-48-per-kwh/). It is labelled as reported; the app does not fetch future announcements automatically. The December 3 migration updates only the previous known reported tariff, preserving custom rates and all existing sessions.
 
-Use **Update electricity rate** on the overview, or **Settings → Update electricity rate**. Enter the overall residential pesos per kWh and billing dates from your bill or the [official Davao Light rates page](https://www.davaolight.com/customer-services/faqs-rates), then tap **Save electricity rate**. New session calculations use the saved rate automatically; estimated kWh does not change. Rate updates are separate from power and budget settings. Completed sessions, running timers, and already-reviewed estimates keep their saved assumptions. Sessions outside the saved period are flagged. Cost estimates concern the AC; fixed charges and household discounts can affect your actual bill.
+Use **Update electricity rate** on the overview, or **Settings → Update electricity rate**. Enter the overall residential pesos per kWh and billing dates from your bill or the [official Davao Light rates page](https://www.davaolight.com/customer-services/faqs-rates), then tap **Save electricity rate**. CoolMeter keeps dated rates in Settings under **Billing rate history**. A new session uses the saved rate that covers its Philippine start date. If periods overlap, the most recently saved matching rate applies. If no saved rate covers that date, the app uses the last entered rate and flags the estimate. Sessions that cross a billing boundary use their starting rate and show a warning. Completed sessions, running timers, and reviewed estimates keep the rates they already saved. Cost estimates concern the AC; fixed charges and household discounts can affect your actual bill.
 
 ## Checks
 

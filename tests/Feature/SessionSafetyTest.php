@@ -22,12 +22,6 @@ class SessionSafetyTest extends TestCase
         parent::setUp();
         $this->travelTo(now()->setDate(2026, 11, 25)->setTime(18, 0, 0));
         config(['journal.require_login' => true]);
-        config([
-            'cooling.rate' => 13.33, 'cooling.rate_from' => '2026-10-11', 'cooling.rate_until' => '2026-11-10',
-            'cooling.rate_source' => 'News Fort reporting Davao Light’s October 2026 advisory',
-            'cooling.rate_source_url' => 'https://www.newsfortph.com/local-news/davao-light-residential-rate-rises-by-0-09-per-kwh-for-october-billing',
-            'cooling.rate_status' => 'reported',
-        ]);
         $this->owner = User::factory()->create(['name' => 'Joren']);
         $this->brother = User::factory()->create(['name' => 'Brother']);
         $this->actingAs($this->owner);
@@ -59,7 +53,7 @@ class SessionSafetyTest extends TestCase
     {
         $data = $this->entry();
         $quote = $this->review($data);
-        $this->assertEqualsWithDelta(10.5307, $quote['cost'], 0.0001);
+        $this->assertEqualsWithDelta(10.6492, $quote['cost'], 0.0001);
 
         $this->actingAs($this->brother)->putCoolingSettings(array_replace(CoolingSetting::current(), [
             'rate' => 20,
@@ -73,7 +67,7 @@ class SessionSafetyTest extends TestCase
         ])->assertCreated()->assertJsonPath('assumptions.normal_watts', 670);
         $this->assertEqualsWithDelta($quote['cost'], $saved->json('estimate.cost'), 0.000001);
         $this->assertEqualsWithDelta($quote['kwh'], $saved->json('estimate.kwh'), 0.000001);
-        $this->assertEqualsWithDelta(13.33, $saved->json('assumptions.rate'), 0.000001);
+        $this->assertEqualsWithDelta(13.48, $saved->json('assumptions.rate'), 0.000001);
     }
 
     public function test_same_second_shared_edits_cannot_overwrite_the_newer_record(): void

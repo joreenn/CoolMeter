@@ -87,16 +87,65 @@ class RateSettingsTest extends TestCase
 
     public function test_manual_rate_applies_to_new_previews_saved_sessions_and_timers(): void
     {
+        $this->travelTo(now()->setDate(2026, 12, 18));
         $this->putTariff($this->tariff())->assertOk()->assertJsonPath('rate_status', 'manual');
-        $quote = $this->postJson('/api/estimate', $this->entry())->assertOk();
+        $entry = $this->entry(['started_at' => '2026-12-18T10:00', 'ended_at' => '2026-12-18T11:00']);
+        $quote = $this->postJson('/api/estimate', $entry)->assertOk();
         $this->assertEqualsWithDelta(14.1234, $quote->json('rate'), 0.000001);
-        $saved = $this->postJson('/api/sessions', $this->entry() + ['preview_token' => $quote->json('preview_token')])
+        $saved = $this->postJson('/api/sessions', $entry + ['preview_token' => $quote->json('preview_token')])
             ->assertCreated();
         $this->assertEqualsWithDelta(14.1234, $saved->json('assumptions.rate'), 0.000001);
         $this->assertEqualsWithDelta($quote->json('cost'), $saved->json('estimate.cost'), 0.000001);
         $started = $this->postJson('/api/sessions/start', ['temperature' => 26, 'room_heat' => 'warm', 'fan' => 'low'])
             ->assertCreated();
         $this->assertEqualsWithDelta(14.1234, $started->json('assumptions.rate'), 0.000001);
+    }
+
+    public function test_backdated_estimates_use_the_saved_period_and_past_entries_do_not_hide_todays_rate(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 18));
+        $this->putTariff($this->tariff())->assertOk();
+
+        $october = $this->entry(['started_at' => '2026-11-10T23:00', 'ended_at' => '2026-11-11T00:00']);
+        $this->postJson('/api/estimate', $october)->assertOk()
+            ->assertJsonPath('rate', 13.33)->assertJsonPath('rate_outside_period', false);
+        $this->postJson('/api/estimate', $this->entry())->assertOk()
+            ->assertJsonPath('rate', 13.48)->assertJsonPath('rate_outside_period', false);
+
+        $this->putTariff(['rate' => 12.75, 'rate_from' => '2026-10-11', 'rate_until' => '2026-11-10'])->assertOk();
+        $quote = $this->postJson('/api/estimate', $october)->assertOk()
+            ->assertJsonPath('rate', 12.75)->assertJsonPath('rate_outside_period', false);
+        $this->postJson('/api/sessions', $october + ['preview_token' => $quote->json('preview_token')])
+            ->assertCreated()->assertJsonPath('assumptions.rate', 12.75)->assertJsonPath('estimate.cost', 10.0725);
+        $this->postJson('/api/estimate', $this->entry([
+            'started_at' => '2026-11-10T23:00', 'ended_at' => '2026-11-11T00:01',
+        ]))->assertOk()->assertJsonPath('rate', 12.75)->assertJsonPath('rate_outside_period', true);
+
+        $this->getJson('/api/state')->assertOk()->assertJsonPath('settings.rate', 12.75)
+            ->assertJsonPath('overview_rate.rate', 14.1234);
+        $this->postJson('/api/sessions/start', ['temperature' => 26, 'room_heat' => 'warm', 'fan' => 'low'])
+            ->assertCreated()->assertJsonPath('assumptions.rate', 14.1234);
+
+        $this->getJson('/api/rates')->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonCount(3)->assertJsonPath('0.rate', 14.1234)->assertJsonPath('1.rate', 13.48)
+            ->assertJsonPath('2.rate', 12.75);
+        $this->postJson('/api/estimate', $this->entry([
+            'started_at' => '2026-10-10T10:00', 'ended_at' => '2026-10-10T11:00',
+        ]))->assertOk()->assertJsonPath('rate', 12.75)->assertJsonPath('rate_outside_period', true);
+    }
+
+    public function test_newest_matching_rate_is_used_for_overlapping_saved_periods(): void
+    {
+        $this->travelTo(now()->setDate(2026, 12, 18));
+        $this->putTariff(['rate' => 15, 'rate_from' => '2026-11-20', 'rate_until' => '2026-12-04'])->assertOk();
+        $this->putTariff(['rate' => 16, 'rate_from' => '2026-11-25', 'rate_until' => '2026-12-08'])->assertOk();
+        $this->putTariff($this->tariff())->assertOk();
+
+        $this->postJson('/api/estimate', $this->entry())->assertOk()
+            ->assertJsonPath('rate', 16)->assertJsonPath('rate_outside_period', false);
+        $this->postJson('/api/estimate', $this->entry([
+            'started_at' => '2026-11-21T10:00', 'ended_at' => '2026-11-21T11:00',
+        ]))->assertOk()->assertJsonPath('rate', 15)->assertJsonPath('rate_outside_period', false);
     }
 
     public function test_rate_change_preserves_saved_running_and_already_reviewed_estimates(): void
@@ -110,7 +159,8 @@ class RateSettingsTest extends TestCase
             ->assertCreated()->json('id');
         $activeRecord = CoolingSession::findOrFail($activeId)->getRawOriginal();
 
-        $this->putTariff($this->tariff(['rate' => 19.8765]))->assertOk();
+        $this->putTariff(['rate' => 19.8765])->assertOk();
+        $this->postJson('/api/estimate', $reviewData)->assertOk()->assertJsonPath('rate', 19.8765);
         $this->assertSame($pastRecord, CoolingSession::findOrFail($pastId)->getRawOriginal());
         $this->assertSame($activeRecord, CoolingSession::findOrFail($activeId)->getRawOriginal());
         $this->assertEqualsWithDelta(13.48, $this->getJson('/api/state')->json('active.assumptions.rate'), 0.000001);
@@ -273,6 +323,7 @@ class RateSettingsTest extends TestCase
     {
         auth()->forgetGuards();
         $this->putJson('/api/rate', $this->tariff())->assertUnauthorized();
+        $this->getJson('/api/rates')->assertUnauthorized();
         $this->assertDatabaseCount('cooling_settings', 0);
     }
 

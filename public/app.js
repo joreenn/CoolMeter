@@ -15,6 +15,7 @@ let state, mode='live', editId=null, pending=null, selectedRecord=null, ecoConte
 let toastTimeout, initialLoad=true, loadPromise=null, lastLoadedAt=0, household=null;
 let historyView = null, historyPage = 1, historyRequest = 0;
 let sessionWriteSequence = 0, sessionConfirmation = '';
+let rateHistoryRequest = 0;
 let temperatureSessionId, stopSessionId, ecoSessionId, editRevision, ecoRevision, deleteRevision;
 let editStale=false, ecoRecord=null, conflictTarget=null;
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -229,6 +230,10 @@ function applyState(data) {
         budgetChanged: previous?.settings.monthly_budget !== state.settings.monthly_budget,
     });
     populateSettings();
+    if (previous && $('rate-history').open &&
+        ['rate', 'rate_from', 'rate_until'].some(field => previous.settings[field] !== state.settings[field])) {
+        loadRateHistory();
+    }
     if (previous && previous.history_revision !== state.history_revision && !$('page-history').hidden) {
         loadHistory();
     }
@@ -297,14 +302,14 @@ function render({ summaryChanged = true, activeChanged = true, budgetChanged = t
         $('recent-sessions').innerHTML=sessionTable(state.sessions);
         window.renderEnergyExplorer(state);
     }
-    const s=state.settings;
+    const s = state.overview_rate ?? state.settings;
     renderSavedRate();
     $('rate-number').innerHTML=rateMoney(s.rate)+' <span>/ kWh</span>';
-    $('rate-period').textContent=dateLabel(s.rate_from+'T12:00:00+08:00')+' – '+dateLabel(s.rate_until+'T12:00:00+08:00');
+    $('rate-period').textContent = billingPeriodLabel(s);
     $('rate-source').textContent=(s.rate_status==='reported'?'Reported rate':'Manually set rate')+' · view source ↗';
     $('rate-source').href=s.rate_source_url;
     const day=toInput(now()).slice(0,10); $('rate-warning').hidden=day>=s.rate_from&&day<=s.rate_until;
-    $('rate-warning').textContent=day>s.rate_until?'Rate period has expired. Update it from your latest bill.':'This rate period has not started yet. Check the rate in Settings.';
+    $('rate-warning').textContent = 'No saved rate covers today. Add the billing period from your bill.';
     if (activeChanged) renderActive();
     else updateTimer();
     renderACPreview();
@@ -445,8 +450,13 @@ function renderActive() {
     updateTimer();
 }
 function resultMarkup(e, data, settings) {
+    const startDate = toInput(data.started_at).slice(0, 10);
+    const covered = startDate >= settings.rate_from && startDate <= settings.rate_until;
+    const rateWarning = covered
+        ? 'This session crosses a billing boundary. Its estimate uses the starting rate.'
+        : 'The saved billing period does not cover this session’s start date. Check the applicable rate in Settings.';
     const ecoSummary=ecoChanges(data).some(change=>change.enabled) ? `${number(e.eco_minutes,1)} min recorded in Eco` : 'Not used';
-    return `<div class="result-summary"><div><span>Estimated session cost</span><strong>${money(e.cost)}</strong><p>Scenario: ${money(e.low_cost)} – ${money(e.high_cost)}</p></div><div><span>Estimated energy used</span><strong>${number(e.kwh)} <small>kWh</small></strong><p>Scenario: ${number(e.low_kwh)} – ${number(e.high_kwh)} kWh</p></div></div><dl class="result-meta"><div><dt>AC turned on</dt><dd>${dateLabel(data.started_at)} · ${timeLabel(data.started_at)}</dd></div><div><dt>AC turned off</dt><dd>${dateLabel(data.ended_at)} · ${timeLabel(data.ended_at)}</dd></div><div><dt>Cooling duration</dt><dd>${duration(e.hours)}</dd></div><div><dt>Eco mode</dt><dd>${ecoSummary}</dd></div><div><dt>Room & settings</dt><dd>${esc({comfortable:'Comfortable',warm:'Warm',hot:'Very hot'}[data.room_heat])} · ${data.temperature}°C · ${esc(data.fan)} fan</dd></div><div><dt>Saved electricity rate</dt><dd>${rateMoney(e.rate)} / kWh</dd></div></dl>${data.notes?`<p class="result-note">Note: ${esc(data.notes)}</p>`:''}<p class="result-note">Assumed initial cooling: ${number(e.cooldown_minutes,0)} min at ${settings.rated_watts} W. Settled input: ${settings.normal_watts} W normal / ${settings.eco_watts} W Eco.<br>Illustrative ±${settings.uncertainty_percent}% range, capped at ${settings.max_watts} W × duration; actual usage can fall outside it.</p><p class="result-note">Rate: ${esc(settings.rate_source)}. ${dateLabel(settings.rate_from+'T12:00:00+08:00')} – ${dateLabel(settings.rate_until+'T12:00:00+08:00')}.</p>${e.rate_outside_period?'<div class="rate-alert">This session falls outside the saved rate’s billing period. Its cost uses that rate as an assumption. Check the applicable rate before relying on the cost.</div>':''}`;
+    return `<div class="result-summary"><div><span>Estimated session cost</span><strong>${money(e.cost)}</strong><p>Scenario: ${money(e.low_cost)} – ${money(e.high_cost)}</p></div><div><span>Estimated energy used</span><strong>${number(e.kwh)} <small>kWh</small></strong><p>Scenario: ${number(e.low_kwh)} – ${number(e.high_kwh)} kWh</p></div></div><dl class="result-meta"><div><dt>AC turned on</dt><dd>${dateLabel(data.started_at)} · ${timeLabel(data.started_at)}</dd></div><div><dt>AC turned off</dt><dd>${dateLabel(data.ended_at)} · ${timeLabel(data.ended_at)}</dd></div><div><dt>Cooling duration</dt><dd>${duration(e.hours)}</dd></div><div><dt>Eco mode</dt><dd>${ecoSummary}</dd></div><div><dt>Room & settings</dt><dd>${esc({comfortable:'Comfortable',warm:'Warm',hot:'Very hot'}[data.room_heat])} · ${data.temperature}°C · ${esc(data.fan)} fan</dd></div><div><dt>Saved electricity rate</dt><dd>${rateMoney(e.rate)} / kWh</dd></div></dl>${data.notes?`<p class="result-note">Note: ${esc(data.notes)}</p>`:''}<p class="result-note">Assumed initial cooling: ${number(e.cooldown_minutes,0)} min at ${settings.rated_watts} W. Settled input: ${settings.normal_watts} W normal / ${settings.eco_watts} W Eco.<br>Illustrative ±${settings.uncertainty_percent}% range, capped at ${settings.max_watts} W × duration; actual usage can fall outside it.</p><p class="result-note">Rate: ${esc(settings.rate_source)}. ${dateLabel(settings.rate_from+'T12:00:00+08:00')} – ${dateLabel(settings.rate_until+'T12:00:00+08:00')}.</p>${e.rate_outside_period ? '<div class="rate-alert">' + rateWarning + '</div>' : ''}`;
 }
 function sessionAdditions(estimate, record, settings) {
     const people = [
@@ -498,13 +508,25 @@ function openEco(context) {
     $('eco-timeline-rows').replaceChildren();
     for(const change of ecoChanges(record)) addEcoRow(change);
     if(!ecoChanges(record).length && context==='live') addEcoRow({at:toInput(end),enabled:true});
-    if(context==='manual' && !editId && !Object.hasOwn(record,'eco_changes')) addEcoRow({at:toInput(new Date(Math.min(end.getTime()-1000,start.getTime()+10*60000))),enabled:true});
     $('eco-help').textContent=`Choose times from ${dateLabel(start)} ${timeLabel(start)} to ${context==='live'?'now':dateLabel(end)+' '+timeLabel(end)}. All times are Philippine time.`;
     $('eco-current').textContent=context==='live'?`Currently recorded: Eco ${ecoEnabled(ecoRecord)?'on':'off'}. Save the times you actually changed it on your AC.`:'Start with Eco off. Record every time you turned it on or off.';
     $('no-eco').hidden=context==='live';
     $('save-eco-history').textContent=context==='live'?'Save Eco changes':'Review estimate';
+    refreshEcoActions();
     showDialog('eco-dialog');refreshDateBounds();
 }
+
+function ecoShortcutTime() {
+    if (ecoContext !== 'manual' || !pending || $('eco-timeline-rows').children.length) return null;
+    const tenMinutesLater = new Date(fromInput(pending.started_at).getTime() + 10 * 60000);
+    return tenMinutesLater < fromInput(pending.ended_at) ? toInput(tenMinutesLater) : null;
+}
+
+function refreshEcoActions() {
+    $('eco-after-ten').hidden = !ecoShortcutTime();
+    $('clear-eco-changes').hidden = $('eco-timeline-rows').children.length === 0;
+}
+
 function addEcoRow(change=null) {
     const container=$('eco-timeline-rows');
     if(container.children.length>=100) return;
@@ -514,7 +536,9 @@ function addEcoRow(change=null) {
     const end=ecoContext==='live'?now():fromInput(pending.ended_at);
     row.querySelector('[data-eco-time]').value=change?toInput(eventDate(change.at)):toInput(new Date(end.getTime()-(ecoContext==='manual'?1000:0)));
     container.append(row);refreshDateBounds();
+    refreshEcoActions();
     if(!change) row.querySelector('[data-eco-time]').focus();
+    return row;
 }
 function readEcoRows() {
     const start=eventDate(ecoContext==='live'?ecoRecord.started_at:pending.started_at);
@@ -600,9 +624,33 @@ function rateExample() {
         : 'Enter a valid rate to see an example cost.';
     if ($('rate-cost-example').textContent !== example) $('rate-cost-example').textContent = example;
 }
+function billingPeriodLabel(rate) {
+    return dateLabel(rate.rate_from + 'T12:00:00+08:00') + ' – ' + dateLabel(rate.rate_until + 'T12:00:00+08:00');
+}
+
 function renderSavedRate() {
-    const settings=state.settings;
-    $('saved-rate-summary').textContent=`Saved rate: ${rateMoney(settings.rate)} / kWh · ${dateLabel(settings.rate_from+'T12:00:00+08:00')} – ${dateLabel(settings.rate_until+'T12:00:00+08:00')}`;
+    const settings = state.settings;
+    $('saved-rate-summary').textContent = 'Last entered rate: ' + rateMoney(settings.rate) + ' / kWh · ' + billingPeriodLabel(settings);
+}
+
+async function loadRateHistory() {
+    const request = ++rateHistoryRequest;
+    const status = $('rate-history-status');
+    status.textContent = 'Loading saved rates…';
+    try {
+        const rates = await api('rates');
+        if (request !== rateHistoryRequest) return;
+        const entries = document.createDocumentFragment();
+        for (const rate of rates) {
+            const item = document.createElement('li');
+            item.textContent = billingPeriodLabel(rate) + ' · ' + rateMoney(rate.rate) + ' / kWh';
+            entries.append(item);
+        }
+        $('rate-history-list').replaceChildren(entries);
+        status.textContent = rates.length ? '' : 'No saved rates yet.';
+    } catch (error) {
+        if (request === rateHistoryRequest) status.textContent = error.message;
+    }
 }
 function refreshRateFields() {
     const { rate_from, rate_until } = $('rate-form').elements;
@@ -682,9 +730,10 @@ function bindSettingsForm(path) {
             render();
             populateSettings(form);
             notice.textContent = updatingRate
-                ? 'Saved ' + rateMoney(state.settings.rate) + ' / kWh. New sessions will use this rate automatically.'
+                ? 'Saved ' + rateMoney(state.settings.rate) + ' / kWh for ' + billingPeriodLabel(state.settings) + '.'
                 : 'Saved. New sessions will use these settings.';
-            toast(updatingRate ? 'Electricity rate updated.' : 'Settings saved.');
+            toast(updatingRate ? 'Electricity rate saved.' : 'Settings saved.');
+            if (updatingRate && $('rate-history').open) loadRateHistory();
             await refreshAfterWrite().catch(() => toast('Saved. Refresh the journal when your connection returns.'));
         }, errorId);
     });
@@ -770,8 +819,19 @@ $('manual-temperature-changes').onclick = event => {
     event.target.closest('[data-remove-temperature-change]')?.closest('.temperature-change-row').remove();
 };
 $('add-eco-change').onclick=()=>addEcoRow();
-$('eco-timeline-rows').onclick=event=>event.target.closest('[data-remove-eco-change]')?.closest('.eco-change-row').remove();
-$('clear-eco-changes').onclick=()=>{$('eco-timeline-rows').replaceChildren();errorAt('eco-error');};
+$('eco-after-ten').onclick = () => {
+    const at = ecoShortcutTime();
+    if (at) addEcoRow({at, enabled: true}).querySelector('[data-eco-time]').focus();
+};
+$('eco-timeline-rows').onclick = event => {
+    event.target.closest('[data-remove-eco-change]')?.closest('.eco-change-row').remove();
+    refreshEcoActions();
+};
+$('clear-eco-changes').onclick = () => {
+    $('eco-timeline-rows').replaceChildren();
+    errorAt('eco-error');
+    refreshEcoActions();
+};
 $('temperature-time-choice').onchange = () => {
     const earlier = $('temperature-time-choice').value === 'earlier';
     $('temperature-time-label').hidden = !earlier;
@@ -900,6 +960,9 @@ $('stop-form').onsubmit=event=>{
         openDetail(record, 'Session saved');
         refreshAfterSessionWrite('Session saved');
     },'stop-error');
+};
+$('rate-history').ontoggle = () => {
+    if ($('rate-history').open) loadRateHistory();
 };
 bindSettingsForm('rate');
 bindSettingsForm('settings');

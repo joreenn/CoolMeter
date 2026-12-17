@@ -1,5 +1,6 @@
 <?php
 namespace App\Http\Controllers;
+use App\Models\BillingRate;
 use App\Models\CoolingSession;
 use App\Models\CoolingSetting;
 use App\Services\EnergyEstimator;
@@ -47,8 +48,10 @@ class CoolingController extends Controller {
         $historyRevision = $settings->history_revision ?? 0;
         $summary = $now->toDateString().':'.$historyRevision.':'.config('cooling.version');
         $active = CoolingSession::where('active_slot', 1)->first();
+        $values = $settings->effectiveValues();
         $state = [
-            'settings' => $settings->effectiveValues(),
+            'settings' => $values,
+            'overview_rate' => BillingRate::forDate($values, $now->toDateString()),
             'server_now' => $now->toIso8601String(),
             'summary_key' => $summary,
             'history_revision' => $historyRevision,
@@ -258,9 +261,13 @@ class CoolingController extends Controller {
         ksort($timeline);
         return array_values($timeline);
     }
-    private function sessionAssumptions(?CoolingSession $session = null): array
+    private function sessionAssumptions(?CoolingSession $session, CarbonImmutable $start): array
     {
-        $settings = $session?->assumptions ?? CoolingSetting::current();
+        $settings = $session?->assumptions;
+        if ($settings === null) {
+            $settings = CoolingSetting::current();
+            $settings = array_replace($settings, BillingRate::forDate($settings, $start->toDateString()));
+        }
         unset($settings['monthly_budget']);
         return $settings;
     }
@@ -323,7 +330,7 @@ class CoolingController extends Controller {
             $this->previews->requireRevision($r, $session);
         }
         $data = $this->completedInput($r, $session);
-        $settings = $this->sessionAssumptions($session);
+        $settings = $this->sessionAssumptions($session, CarbonImmutable::parse($data['started_at'], 'Asia/Manila'));
         return response()->json($this->estimator->calculate($data, $settings) + [
             'temperature_percent_per_degree' => (float) ($settings['temperature_percent_per_degree'] ?? 0),
             'assumptions' => $settings,
@@ -364,9 +371,11 @@ class CoolingController extends Controller {
         $details = $this->details($r);
         return $this->journalWrite(function () use ($details, $r) {
             abort_if(CoolingSession::where('active_slot', 1)->exists(), 409, 'A session is already running. Refresh to see it.');
-            return response()->json(CoolingSession::create($details + ['started_at' => CarbonImmutable::now('Asia/Manila')->startOfSecond(),
+            $start = CarbonImmutable::now('Asia/Manila')->startOfSecond();
+
+            return response()->json(CoolingSession::create($details + ['started_at' => $start,
                 'active_slot' => 1, 'started_by_name' => $this->memberName($r),
-                'assumptions' => $this->sessionAssumptions()]), 201);
+                'assumptions' => $this->sessionAssumptions(null, $start)]), 201);
         });
     }
     public function temperature(Request $request, CoolingSession $session)
@@ -392,7 +401,7 @@ class CoolingController extends Controller {
             $changes = $this->timeline($changes, $running->started_at, $now, true);
             $running->update([
                 'temperature_changes' => $changes,
-                'assumptions' => $this->sessionAssumptions($running),
+                'assumptions' => $this->sessionAssumptions($running, $running->started_at),
             ]);
             return response()->json($running);
         });
@@ -496,9 +505,18 @@ class CoolingController extends Controller {
                 'min:0.01',
                 'max:100',
             ],
-            'rate_from' => ['sometimes', 'required', 'date_format:Y-m-d'],
-            'rate_until' => ['sometimes', 'required', 'date_format:Y-m-d'],
+            'rate_from' => ['bail', 'sometimes', 'required', 'date_format:Y-m-d', 'not_regex:/^0000-/'],
+            'rate_until' => ['bail', 'sometimes', 'required', 'date_format:Y-m-d', 'not_regex:/^0000-/'],
         ];
+    }
+
+    public function rateHistory()
+    {
+        $latestPerPeriod = BillingRate::selectRaw('MAX(id)')->groupBy('rate_from', 'rate_until');
+        $rates = BillingRate::whereIn('id', $latestPerPeriod)->orderByDesc('rate_from')->orderByDesc('id')
+            ->get(BillingRate::FIELDS);
+
+        return response()->json($rates)->header('Cache-Control', 'private, no-store');
     }
 
     public function rate(Request $request)
@@ -568,6 +586,7 @@ class CoolingController extends Controller {
                     'rate_source_url' => 'https://www.davaolight.com/customer-services/faqs-rates',
                     'rate_status' => 'manual',
                 ]);
+                BillingRate::recordReplacement($current, $next);
             }
 
             CoolingSetting::updateOrCreate(['id' => 1], ['values' => $next]);
