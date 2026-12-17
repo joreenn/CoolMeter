@@ -7,14 +7,14 @@
     <title>CoolMeter · AC energy &amp; cost</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="manifest" href="/manifest.webmanifest">
     <script src="/theme.js?v=20"></script>
-    <link rel="stylesheet" href="/app.css?v=22">
+    <link rel="stylesheet" href="/app.css?v=23">
     <link rel="stylesheet" href="/experience.css?v=20">
     <script type="application/json" id="initial-state">{!! json_encode($initialState ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
     <script src="/insights.js?v=20" defer></script>
     <script src="/energy-chart.js?v=20" defer></script>
     <script src="/activity.js?v=20" defer></script>
     <script src="/climate.js?v=20" defer></script>
-    <script src="/app.js?v=25" defer></script>
+    <script src="/app.js?v=26" defer></script>
 </head>
 <body class="dashboard-page">
 <a class="skip-link" href="#main-content">Skip to content</a>
@@ -132,6 +132,19 @@
             <div><div class="greeting">YOUR ENERGY JOURNAL</div><h1>Your cooling history<span>.</span></h1></div>
             <a class="btn btn-white" href="/api/export"><svg aria-hidden="true" class="icon"><use href="#download"/></svg>Export CSV</a>
         </section>
+        <details id="recently-deleted" class="card deleted-sessions">
+            <summary id="deleted-summary">Recently Deleted</summary>
+            <p id="deleted-status" role="status" hidden></p>
+            <div class="form-error" id="deleted-error" role="alert" hidden></div>
+            <div class="form-error" id="restore-error" role="alert" hidden></div>
+            <button type="button" class="btn btn-white" id="retry-deleted" hidden>Retry</button>
+            <ul class="deleted-list" id="deleted-list"></ul>
+            <nav class="history-pagination" id="deleted-pagination" aria-label="Recently Deleted pages" hidden>
+                <button type="button" class="btn btn-white" id="deleted-previous" disabled>Previous</button>
+                <span id="deleted-page-label" role="status"></span>
+                <button type="button" class="btn btn-white" id="deleted-next" disabled>Next</button>
+            </nav>
+        </details>
         <section class="card">
             <div class="history-tools" id="history-tools">
                 <label>Filter by month (PHT)<input type="month" id="history-month"></label>
@@ -223,7 +236,7 @@
         <button type="button" class="text-button" id="retry-detail-refresh">Retry refresh</button>
     </div>
     <div id="detail-content"></div><div class="modal-actions"><button class="btn btn-white" id="delete-session"><svg aria-hidden="true" class="icon"><use href="#trash"/></svg>Delete</button><button class="btn btn-primary" id="edit-session"><svg aria-hidden="true" class="icon"><use href="#edit"/></svg>Edit session</button></div></dialog>
-<dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-title"><h2 id="confirm-title">Delete this session?</h2><p id="confirm-copy">This removes the session from your journal and totals.</p><div class="form-error" id="confirm-error" role="alert" hidden></div><button type="button" class="btn btn-white full-width" data-review-latest hidden>Review latest session</button><div class="modal-actions"><button class="btn btn-white" data-close="confirm-dialog">Keep session</button><button class="btn btn-danger" id="confirm-delete">Delete session</button></div></dialog>
+<dialog id="confirm-dialog" class="modal" aria-labelledby="confirm-title"><h2 id="confirm-title">Delete this session?</h2><p id="confirm-copy">You can restore this session from Recently Deleted in History.</p><div class="form-error" id="confirm-error" role="alert" hidden></div><button type="button" class="btn btn-white full-width" data-review-latest hidden>Review latest session</button><div class="modal-actions"><button class="btn btn-white" data-close="confirm-dialog">Keep session</button><button class="btn btn-danger" id="confirm-delete">Delete session</button></div></dialog>
 <dialog id="stop-dialog" class="modal" aria-labelledby="stop-heading"><button class="modal-close icon-button" data-close="stop-dialog" aria-label="Close stop dialog"><svg aria-hidden="true" class="icon"><use href="#close"/></svg></button><h2 id="stop-heading">Finish your cooling session</h2><form id="stop-form"><label>When did you turn it off?<select id="stop-choice"><option value="now">Just now</option><option value="earlier">Earlier — enter a time</option></select></label><label id="stop-time-label" hidden>AC turned off<input id="stop-time" type="datetime-local" step="1"><span class="field-help">Any changes recorded after this time will be left out of the session.</span></label><div class="form-error" id="stop-error" role="alert" hidden></div><button class="btn btn-primary full-width" type="submit">Stop & save session <svg aria-hidden="true" class="icon"><use href="#check"/></svg></button></form></dialog>
 <dialog id="method-dialog" class="modal method-modal" aria-labelledby="method-heading"><button class="modal-close icon-button" data-close="method-dialog" aria-label="Close estimation method"><svg aria-hidden="true" class="icon"><use href="#close"/></svg></button><span class="eyebrow green">A LITTLE TRANSPARENCY</span><h2 id="method-heading">How your estimate works</h2><p>Energy (kWh) = electrical input (W) ÷ 1,000 × hours. Cost = estimated kWh × the saved Davao Light rate.</p><div class="method-step"><span>01</span><div><h3>Cooling the room</h3><p>We assume the label’s normal 1,030 W during initial cooling. The default period is 10, 20, or 30 minutes for comfortable, warm, or very hot rooms. These durations are editable modelling assumptions.</p></div></div><div class="method-step"><span>02</span><div><h3>Keeping it comfortable</h3><p>After cooldown, we use your assumed average input: initially 670 W for both normal and Eco. Eco timing is logged, but no savings are promised. Use measured average power to refine these settings.</p></div></div><div class="method-step"><span>03</span><div><h3>A range, with context</h3><p>The default range is ±35%, capped at 1,250 W × hours. This is an illustrative scenario range, not a tested accuracy interval or a guaranteed minimum/maximum. Your actual usage can fall outside it.</p></div></div><p>For new estimates, CoolMeter divides the session at every logged temperature change. After initial cooldown, each degree below 26°C increases the assumed settled input, and each degree above 26°C decreases it. The default is 5% per degree, adjustable in Settings. This is a modelling assumption. Fan speed is recorded for reference. Billing rates are dated, manually maintained, and saved per session. Monthly/day totals split overnight sessions at Philippine midnight. Running sessions are separate until stopped.</p><p class="info-box">This is a personal estimate of your AC’s energy cost, not a prediction of your full electricity bill. Meter readings are needed to measure actual consumption.</p></dialog>
 <template id="temperature-change-row">

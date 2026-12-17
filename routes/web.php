@@ -25,6 +25,7 @@ Route::prefix('api/household')->controller(HouseholdController::class)->group(fu
 Route::prefix('api')->controller(CoolingController::class)->group(function () {
     Route::get('state', 'state');
     Route::get('sessions', 'history');
+    Route::get('sessions/deleted', 'deletedHistory');
     Route::get('sessions/{id}', 'session')->whereNumber('id');
     Route::post('estimate', 'estimate');
     Route::post('sessions', 'store');
@@ -34,6 +35,7 @@ Route::prefix('api')->controller(CoolingController::class)->group(function () {
     Route::post('sessions/{session}/temperature', 'temperature');
     Route::post('sessions/{session}/stop', 'stop');
     Route::delete('sessions/{session}', 'destroy');
+    Route::post('sessions/{id}/restore', 'restore')->whereNumber('id');
     Route::put('settings', 'settings');
     Route::get('rates', 'rateHistory');
     Route::put('rate', 'rate');

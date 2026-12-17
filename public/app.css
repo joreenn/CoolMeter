@@ -193,6 +193,15 @@ td small{display:block;color:var(--muted);font-size:12px;margin-top:4px}.row-mai
 .history-tools>span{margin-left:auto;color:var(--muted);font-size:14px;margin-bottom:12px}
 .history-pagination{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:20px}
 .history-pagination>span{color:var(--muted);font-size:14px}
+.card.deleted-sessions{margin-bottom:20px;padding-block:8px}
+.deleted-sessions>summary{cursor:pointer;font-size:17px;font-weight:700;min-height:44px;padding-block:10px}
+.deleted-sessions>p{margin:8px 0 12px;color:var(--muted)}
+.deleted-sessions>.btn{margin-block:12px}
+.deleted-list{list-style:none;padding:0;margin:0}
+.deleted-list>li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 0;border-top:1px solid var(--line)}
+.deleted-session-meta{flex:1 1 165px;min-width:0;overflow-wrap:anywhere}
+.deleted-session-meta>small{display:block;color:var(--muted);font-size:14px;margin-top:4px}
+.deleted-sessions>.history-pagination{margin:10px 0 12px}
 .empty-state{text-align:center;padding:40px 20px}.empty-icon{display:inline-grid;place-items:center;width:48px;height:48px;border-radius:15px;background:var(--mint);color:var(--green);margin-bottom:16px}
 .empty-state h3{font-size:20px;margin:0 0 10px}.empty-state p{font-size:14px;margin:0}.empty-state .text-button{margin-top:12px}
 footer{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;margin-top:24px}footer>.icon{width:17px;height:17px}footer .text-button{margin-left:auto;font-size:12px;white-space:nowrap}

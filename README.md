@@ -18,7 +18,7 @@ CoolMeter estimates the electricity used by an **LG LA100ENT 1 HP inverter windo
 - Estimated session kWh and peso cost, with an illustrative scenario range.
 - Daily/monthly totals and an interactive seven-day chart with kWh/peso views, day selection and keyboard navigation, split at Philippine midnight.
 - A monthly peso budget and a current-month comparison of time, estimated kWh, and estimated cost per hour at each temperature.
-- Session details, editing, deletion, month filtering, and CSV export.
+- Session details, editing, Recently Deleted with Restore, month filtering, and CSV export with notes.
 - Editable tariff and power assumptions, saved separately with each session. A reviewed estimate keeps its exact assumptions for 20 minutes before saving.
 - Shared edits and deletions check the original session revision and ask you to review newer changes before saving.
 - Time-entry limits refresh while the app stays open.

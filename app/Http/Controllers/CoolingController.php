@@ -191,6 +191,30 @@ class CoolingController extends Controller {
         ])->header('Cache-Control', 'private, no-store');
     }
 
+    public function deletedHistory(Request $request)
+    {
+        $filters = $request->validate(['page' => ['nullable', 'integer', 'min:1', 'max:2147483647']]);
+        $query = CoolingSession::onlyTrashed()->whereNotNull('ended_at');
+        $pages = max(1, (int) ceil($query->count() / self::SESSIONS_PER_PAGE));
+        $page = min((int) ($filters['page'] ?? 1), $pages);
+        $sessions = $query->orderByDesc('deleted_at')->orderByDesc('id')
+            ->forPage($page, self::SESSIONS_PER_PAGE)->get()
+            ->map(fn (CoolingSession $session) => [
+                'id' => $session->id,
+                'started_at' => $session->started_at,
+                'ended_at' => $session->ended_at,
+                'deleted_at' => $session->deleted_at,
+                'cost' => $session->estimate['cost'] ?? null,
+                'revision' => $session->revision,
+            ]);
+
+        return response()->json([
+            'sessions' => $sessions,
+            'page' => $page,
+            'pages' => $pages,
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
     public function session(string $id)
     {
         $key = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -323,7 +347,7 @@ class CoolingController extends Controller {
         return $member?->isJournalOwner() && $member->name === 'My journal' ? 'Owner' : $member?->name;
     }
     public function estimate(Request $r) {
-        $r->validate(['session_id' => ['nullable', 'integer', 'exists:cooling_sessions,id']]);
+        $r->validate(['session_id' => ['nullable', 'integer', Rule::exists('cooling_sessions', 'id')->whereNull('deleted_at')]]);
         $session = $r->filled('session_id') ? CoolingSession::findOrFail($r->input('session_id')) : null;
         if ($session) {
             abort_if($session->active_slot, 409, 'Stop the running session before editing it.');
@@ -480,14 +504,35 @@ class CoolingController extends Controller {
         return $this->journalWrite(function () use ($request, $session) {
             $current = CoolingSession::whereKey($session->id)->lockForUpdate()->firstOrFail();
             $this->previews->requireRevision($request, $current);
-            $current->delete();
-            if ($current->ended_at !== null) {
+            if ($current->ended_at === null) {
+                $current->forceDelete();
+            } else {
+                $current->increment('lifecycle_version');
+                $current->delete();
                 $this->markHistoryChanged();
             }
 
             return response()->noContent();
         });
     }
+    public function restore(Request $request, string $id)
+    {
+        $key = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        abort_if($key === false, 404);
+
+        return $this->journalWrite(function () use ($request, $key) {
+            $session = CoolingSession::withTrashed()->whereNotNull('ended_at')->lockForUpdate()->findOrFail($key);
+            abort_unless($session->trashed(), 409, 'This session is already in your history.');
+            $this->previews->requireRevision($request, $session);
+            $this->rejectOverlap($session->started_at, $session->ended_at, $session->id);
+            $session->lifecycle_version++;
+            $session->restore();
+            $this->markHistoryChanged();
+
+            return response()->noContent();
+        });
+    }
+
     private function rateRules(): array
     {
         return [
@@ -608,23 +653,23 @@ class CoolingController extends Controller {
     public function export() {
         return response()->streamDownload(function () {
             $out = fopen('php://output', 'w'); fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['Start (Asia/Manila)', 'End (Asia/Manila)', 'Eco start', 'Temperature C', 'Room', 'Fan', 'Hours', 'Estimated kWh', 'Estimated PHP', 'Rate PHP/kWh', 'Low kWh', 'High kWh', 'Temperature changes (PHT)', 'Started by', 'Stopped by', 'Logged by', 'Eco changes (PHT)'], escape: '');
+            fputcsv($out, ['Start (Asia/Manila)', 'End (Asia/Manila)', 'Eco start', 'Temperature C', 'Room', 'Fan', 'Hours', 'Estimated kWh', 'Estimated PHP', 'Rate PHP/kWh', 'Low kWh', 'High kWh', 'Temperature changes (PHT)', 'Started by', 'Stopped by', 'Logged by', 'Eco changes (PHT)', 'Notes'], escape: '');
             foreach (CoolingSession::whereNotNull('ended_at')->orderBy('started_at')->cursor() as $s) {
                 $e = $s->estimate;
                 fputcsv($out, [$s->started_at->format('Y-m-d H:i:s'), $s->ended_at->format('Y-m-d H:i:s'),
                     $s->eco_at?->format('Y-m-d H:i:s'), $s->temperature, $s->room_heat, $s->fan,
                     $e['hours'], $e['kwh'], $e['cost'], $e['rate'], $e['low_kwh'], $e['high_kwh'],
                     implode('; ', array_map(fn ($change) => CarbonImmutable::parse($change['at'])->format('Y-m-d H:i:s').' '.(int) $change['temperature'].' C', $s->temperature_changes ?? [])),
-                    $this->csvName($s->started_by_name), $this->csvName($s->stopped_by_name), $this->csvName($s->logged_by_name),
+                    $this->csvText($s->started_by_name), $this->csvText($s->stopped_by_name), $this->csvText($s->logged_by_name),
                     $s->eco_changes === null ? '' : implode('; ', array_map(
                         fn ($change) => CarbonImmutable::parse($change['at'])->format('Y-m-d H:i:s').' '.($change['enabled'] ? 'on' : 'off'),
-                        $s->eco_changes))], escape: '');
+                        $s->eco_changes)), $this->csvText($s->notes)], escape: '');
             }
             fclose($out);
-        }, 'coolmeter-sessions-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }, 'coolmeter-sessions-'.now()->format('Y-m-d').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
-    private function csvName(?string $name): ?string
+    private function csvText(?string $value): ?string
     {
-        return $name !== null && preg_match('/^[\s]*[=+@-]|^[\t\r\n]/u', $name) ? "'".$name : $name;
+        return $value !== null && preg_match('/\A(?:\s*[=+@-]|[\t\r\n])/u', $value) ? "'".$value : $value;
     }
 }

@@ -14,6 +14,8 @@ const duration = (hours) => {const minutes=Math.round(hours*60);return `${Math.f
 let state, mode='live', editId=null, pending=null, selectedRecord=null, ecoContext='manual', clockOffset=0, deleteTarget=null;
 let toastTimeout, initialLoad=true, loadPromise=null, lastLoadedAt=0, household=null;
 let historyView = null, historyPage = 1, historyRequest = 0;
+let deletedView = null, deletedRequest = 0;
+const restoringSessions = new Set();
 let sessionWriteSequence = 0, sessionConfirmation = '';
 let rateHistoryRequest = 0;
 let temperatureSessionId, stopSessionId, ecoSessionId, editRevision, ecoRevision, deleteRevision;
@@ -93,7 +95,10 @@ function changePage(page) {
     $('page-context').textContent={overview:'Overview',history:'Session history',settings:'Settings'}[page];
     history.replaceState(null,'','#'+page); window.scrollTo({top:0,behavior:'instant'});
     if(page==='settings') loadHousehold().catch(error=>{if($('household-members'))$('household-members').textContent=error.message;});
-    if (page === 'history') loadHistory();
+    if (page === 'history') {
+        loadHistory();
+        if ($('recently-deleted').open) loadDeletedSessions();
+    }
 }
 function setTemperature(value) {
     value=Math.min(30,Math.max(16,Math.round(Number(value)||26)));
@@ -236,6 +241,7 @@ function applyState(data) {
     }
     if (previous && previous.history_revision !== state.history_revision && !$('page-history').hidden) {
         loadHistory();
+        if ($('recently-deleted').open) loadDeletedSessions();
     }
     if(initialLoad) { resetForm(); initialLoad=false; }
     sessionConfirmation = '';
@@ -385,6 +391,90 @@ async function loadHistory(page = historyPage, scrollToStart = false) {
             previous.disabled = !historyView || historyView.page <= 1;
             next.disabled = !historyView || historyView.page >= historyView.pages;
         }
+    }
+}
+
+function deletedSessionItem(session) {
+    const day = dateLabel(session.started_at);
+    const endDay = dateLabel(session.ended_at);
+    const time = timeLabel(session.started_at) + ' \u2013 ' + (endDay === day ? '' : endDay + ', ') + timeLabel(session.ended_at);
+    const id = esc(session.id);
+    const cost = session.cost === null ? '' : ' &middot; ' + money(session.cost);
+    const disabled = restoringSessions.has(String(session.id)) ? ' disabled' : '';
+    return `<li><div class="deleted-session-meta"><strong>${esc(day)} &middot; ${esc(time)}</strong><small>Deleted ${esc(dateLabel(session.deleted_at))}${cost}</small></div>
+        <button type="button" class="btn btn-white" id="restore-session-${id}" data-restore-session="${id}" aria-label="Restore session from ${esc(day + ', ' + time)}"${disabled}>Restore</button></li>`;
+}
+
+async function loadDeletedSessions(page = deletedView?.page ?? 1, scrollToStart = false) {
+    const request = ++deletedRequest;
+    const list = $('deleted-list');
+    const previous = $('deleted-previous');
+    const next = $('deleted-next');
+    const status = $('deleted-status');
+    const retry = $('retry-deleted');
+    previous.disabled = next.disabled = true;
+    retry.hidden = true;
+    errorAt('deleted-error');
+    list.setAttribute('aria-busy', 'true');
+    if (!deletedView) {
+        status.textContent = 'Loading deleted sessions\u2026';
+        status.hidden = false;
+    }
+    try {
+        const view = await api('sessions/deleted?' + new URLSearchParams({ page }));
+        if (request !== deletedRequest) return;
+        const focused = document.activeElement?.dataset.restoreSession;
+        deletedView = view;
+        list.innerHTML = view.sessions.map(deletedSessionItem).join('');
+        if (focused && $('recently-deleted').open) {
+            ($('restore-session-' + focused) ?? $('deleted-summary')).focus({ preventScroll: true });
+        }
+        status.textContent = view.sessions.length ? '' : 'No deleted sessions.';
+        status.hidden = view.sessions.length > 0;
+        $('deleted-page-label').textContent = 'Page ' + view.page + ' of ' + view.pages;
+        $('deleted-pagination').hidden = view.pages <= 1;
+        if (scrollToStart && $('recently-deleted').open && !$('page-history').hidden) {
+            $('deleted-summary').scrollIntoView({ block: 'start' });
+        }
+    } catch (error) {
+        if (request !== deletedRequest) return;
+        if (!deletedView) status.hidden = true;
+        errorAt('deleted-error', error.message);
+        retry.hidden = false;
+    } finally {
+        if (request === deletedRequest) {
+            list.setAttribute('aria-busy', 'false');
+            previous.disabled = !deletedView || deletedView.page <= 1;
+            next.disabled = !deletedView || deletedView.page >= deletedView.pages;
+        }
+    }
+}
+
+async function restoreDeletedSession(button) {
+    const id = button.dataset.restoreSession;
+    const session = deletedView?.sessions.find(record => String(record.id) === id);
+    if (!session || restoringSessions.has(id)) return;
+    const wasFocused = document.activeElement === button;
+    restoringSessions.add(id);
+    button.disabled = true;
+    errorAt('restore-error');
+    try {
+        await api('sessions/' + id + '/restore', 'POST', { revision: session.revision });
+        const currentButton = $('restore-session-' + id);
+        currentButton?.closest('li').remove();
+        if (wasFocused && document.activeElement === document.body && $('recently-deleted').open) {
+            $('deleted-summary').focus({ preventScroll: true });
+        }
+        toast('Session restored.');
+        refreshAfterSessionWrite('Session restored');
+        if ($('recently-deleted').open) loadDeletedSessions();
+    } catch (error) {
+        errorAt('restore-error', error.message);
+        if ([404, 409].includes(error.status) && $('recently-deleted').open) loadDeletedSessions();
+    } finally {
+        restoringSessions.delete(id);
+        const currentButton = $('restore-session-' + id);
+        if (currentButton) currentButton.disabled = false;
     }
 }
 
@@ -931,19 +1021,21 @@ function confirmDelete(id,live=false) {
     deleteRevision=record?.revision;
     $('confirm-dialog').querySelector('[data-review-latest]').hidden=true;
     errorAt('confirm-error');$('confirm-title').textContent=live?'Discard this timer?':'Delete this session?';
-    $('confirm-copy').textContent=live?'This removes the running timer without saving an energy estimate.':'This removes the session from your journal and totals.';
+    $('confirm-copy').textContent=live?'This removes the running timer without saving an energy estimate.':'You can restore this session from Recently Deleted in History.';
     $('confirm-delete').textContent=live?'Discard timer':'Delete session';showDialog('confirm-dialog');
 }
 $('delete-session').onclick=()=>confirmDelete(selectedRecord.id);
 $('confirm-delete').onclick=()=>busy($('confirm-delete'),async()=>{
     const id = deleteTarget;
+    const discardTimer = state.active?.id === id;
     await api('sessions/' + id, 'DELETE', {revision: deleteRevision});
     $('confirm-dialog').close();
     $('detail-dialog').close();
     if (state.active?.id === id) setRunningSession(null);
     if (editId === id) resetForm();
-    toast('Session removed.');
-    refreshAfterSessionWrite('Session removed');
+    const confirmation = discardTimer ? 'Timer discarded' : 'Moved to Recently Deleted';
+    toast(confirmation + '.');
+    refreshAfterSessionWrite(confirmation);
 },'confirm-error');
 $('stop-choice').onchange = () => {
     const earlier = $('stop-choice').value === 'earlier';
@@ -974,6 +1066,16 @@ $('clear-filter').onclick = () => {
 $('history-previous').onclick = () => loadHistory(historyView.page - 1, true);
 $('history-next').onclick = () => loadHistory(historyView.page + 1, true);
 $('retry-history').onclick = () => loadHistory();
+$('recently-deleted').ontoggle = () => {
+    if ($('recently-deleted').open && !$('page-history').hidden) loadDeletedSessions();
+};
+$('deleted-list').onclick = event => {
+    const button = event.target.closest('[data-restore-session]');
+    if (button) restoreDeletedSession(button);
+};
+$('deleted-previous').onclick = () => loadDeletedSessions(deletedView.page - 1, true);
+$('deleted-next').onclick = () => loadDeletedSessions(deletedView.page + 1, true);
+$('retry-deleted').onclick = () => loadDeletedSessions();
 $('retry-detail-refresh').onclick = $('retry-load').onclick = () => load().catch(() => {});
 if($('invite-form'))$('invite-form').onsubmit=event=>{
     event.preventDefault();busy(event.submitter,async()=>{
